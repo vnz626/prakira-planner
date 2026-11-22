@@ -6,9 +6,11 @@ Halaman lain masih HTML polos dan diisi fiturnya di tahap berikutnya.
 
 from datetime import date, datetime
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
-from models import DEFAULT_USER_ID, CatatanHarian, ChatHistory, Deadline, JadwalKuliah, db
+from models import DEFAULT_USER_ID, CatatanHarian, ChatHistory, Deadline, JadwalKuliah, Wrapped, db
+from services import clustering, prediksi
+from services import insight as layanan_insight  # nama 'insight' dipakai fungsi halaman /insight
 from services import jadwal as layanan_jadwal
 from services.jadwal import NAMA_HARI
 
@@ -83,10 +85,15 @@ def validasi_deadline(form):
 
 @main_bp.route("/")
 def dashboard():
-    hari_ini = CatatanHarian.query.filter_by(
-        user_id=DEFAULT_USER_ID, tanggal=date.today()
-    ).first()
-    return render_template("dashboard.html", hari_ini=hari_ini, tanggal=date.today())
+    # Semua angka dihitung di services; grafik Chart.js ditambahkan di tahap desain
+    return render_template(
+        "dashboard.html",
+        tanggal=date.today(),
+        data=layanan_insight.data_dashboard(7),
+        prakiraan=prediksi.prakiraan_7_hari(),
+        cluster=clustering.analisis_cluster(dengan_evaluasi=False),
+        regresi=prediksi.analisis_regresi(),
+    )
 
 
 @main_bp.route("/chat")
@@ -268,12 +275,34 @@ def jadwal_hapus(id):
 
 @main_bp.route("/insight")
 def insight():
-    return render_template("insight.html")
+    return render_template(
+        "insight.html",
+        pemicu=layanan_insight.statistik_pemicu(),
+        sweet=layanan_insight.sweet_spot(),
+        cluster=clustering.analisis_cluster(dengan_evaluasi=False),
+    )
 
 
 @main_bp.route("/wrapped")
 def wrapped():
-    return render_template("wrapped.html")
+    # Wrapped minggu lalu dibuat otomatis jika belum ada (bot juga membuatnya tiap Minggu malam)
+    terbaru = layanan_insight.wrapped_minggu_lalu()
+    arsip = (
+        Wrapped.query.filter_by(user_id=DEFAULT_USER_ID)
+        .order_by(Wrapped.minggu_mulai.desc())
+        .all()
+    )
+    dipilih = request.args.get("minggu")
+    if dipilih:
+        terpilih = next((w for w in arsip if w.minggu_mulai.isoformat() == dipilih), None)
+        if terpilih is None:
+            abort(404)
+        terbaru = terpilih
+    return render_template(
+        "wrapped.html",
+        wrapped=layanan_insight.wrapped_ke_dict(terbaru) if terbaru else None,
+        arsip=arsip,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -66,6 +66,25 @@ def register_commands(app):
         db.session.commit()
         click.echo(f"Sentimen {jumlah} catatan dihitung ulang.")
 
+    @app.cli.command("buat-wrapped")
+    @click.option("--minggu", help="Tanggal di minggu yang dimaksud (YYYY-MM-DD). Default: minggu lalu.")
+    @click.option("--paksa", is_flag=True, help="Hitung ulang walau sudah tersimpan.")
+    def buat_wrapped(minggu, paksa):
+        """Membuat SKSehat Wrapped untuk satu minggu (Senin-Minggu)."""
+        from datetime import date, datetime, timedelta
+
+        from services import insight
+
+        if minggu:
+            tanggal = datetime.strptime(minggu, "%Y-%m-%d").date()
+        else:
+            tanggal = insight.senin_dari(date.today()) - timedelta(days=7)
+        w = insight.buat_wrapped(tanggal, paksa=paksa)
+        if w is None:
+            click.echo("Tidak ada catatan di minggu itu.")
+        else:
+            click.echo(f"Wrapped {w.minggu_mulai}:\n{w.narasi}")
+
 
 app = create_app()
 

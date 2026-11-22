@@ -3,11 +3,58 @@
 {% block content %}
 <h1>Insight</h1>
 
-<h2>Pemicu Stres</h2>
-<p>Belum tersedia.</p>
+<h2>Pemicu Stres ({{ pemicu.periode }})</h2>
+{% if pemicu.ada %}
+  <p>{{ pemicu.insight }}</p>
+  <table border="1" cellpadding="4">
+    <thead><tr><th>Pemicu</th><th>Muncul</th><th>Porsi</th><th>Rata-rata stres saat muncul</th><th>Tanpa pemicu ini</th></tr></thead>
+    <tbody>
+      {% for p in pemicu.pemicu %}
+        <tr>
+          <td>{{ p.pemicu }}</td>
+          <td>{{ p.jumlah }} hari</td>
+          <td>{{ p.porsi }}%</td>
+          <td>{{ p.rata_stres if p.rata_stres is not none else '-' }}</td>
+          <td>{{ p.rata_stres_tanpa if p.rata_stres_tanpa is not none else '-' }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <p>{{ pemicu.pesan }}</p>
+{% endif %}
 
 <h2>Sweet Spot</h2>
-<p>Belum tersedia.</p>
+{% if sweet.cukup %}
+  <p>{{ sweet.insight }}</p>
+  <ul>
+    {% for kolom, satuan in [('tidur', 'jam'), ('olahraga', 'menit')] %}
+      {% set s = sweet[kolom] %}
+      <li>
+        {{ kolom|capitalize }}:
+        {% if s.ada %}
+          titik terbaik {{ s.optimum }} {{ satuan }} (prediksi stres {{ s.stres_terendah }}){% if s.zona %},
+          zona terbaikmu {{ s.zona[0] }}–{{ s.zona[1] }} {{ satuan }}{% endif %}.
+        {% else %}
+          pola belum terlihat ({{ s.alasan }}), lanjutkan mencatat.
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+  <p>Dihitung dari {{ sweet.jumlah_data }} hari catatan.</p>
+{% else %}
+  <p>{{ sweet.pesan }}</p>
+{% endif %}
+
+<h2>Pola Hari</h2>
+{% if cluster.cukup %}
+  <p>Pola yang paling sering: {{ cluster.label_terbanyak }}.</p>
+  <ul>
+    {% for label, n in cluster.distribusi.items() %}<li>{{ label }}: {{ n }} hari</li>{% endfor %}
+  </ul>
+{% else %}
+  <p>{{ cluster.pesan }}</p>
+{% endif %}
 
 <p><a href="{{ url_for('main.wrapped') }}">Lihat SKSehat Wrapped</a></p>
 {% endblock %}

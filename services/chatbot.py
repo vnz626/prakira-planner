@@ -431,6 +431,22 @@ def fakta_prediksi(data, user_id=DEFAULT_USER_ID):
     return fakta, teks
 
 
+def fakta_prakiraan(user_id=DEFAULT_USER_ID):
+    """Prakiraan Cuaca Mental 7 hari untuk pertanyaan 'kapan aku paling stres minggu depan?'."""
+    p = prediksi.prakiraan_7_hari(user_id)
+    if not p.get("cukup"):
+        return None, p["pesan"].replace("Data belum cukup: ", "") + " Lanjutkan mencatat ya!"
+    t = p["terberat"]
+    fakta = {
+        "hari_terberat": {"hari": t["hari"], "tanggal": t["tanggal"], "skor_stres": t["skor"],
+                          "cuaca": f"{t['cuaca_ikon']} {t['cuaca_nama']}", "alasan": t["alasan"]},
+        "prakiraan_7_hari": [f"{h['hari']} {h['cuaca_ikon']} {h['skor']} ({h['alasan']})" for h in p["hari"]],
+    }
+    cadangan = (f"Hari terberatmu kemungkinan {t['hari']} {t['cuaca_ikon']} (skor {angka(t['skor'])}), "
+                f"karena {t['alasan']}.")
+    return fakta, cadangan
+
+
 def _rapikan_angka(nilai):
     """7.0 -> 7 supaya LLM tidak menulis '7,0 gelas'."""
     if isinstance(nilai, float) and nilai.is_integer():
@@ -481,10 +497,10 @@ def jawab_tanya(data, pesan, user_id=DEFAULT_USER_ID, pakai_llm=True, sebelumnya
         cadangan = "Maksudku: " + sebelumnya.balasan
         return susun_kalimat(pesan, fakta, cadangan, sebelumnya) if pakai_llm else cadangan
     if topik == "prakiraan":
-        # Prakiraan Cuaca Mental dibuat di tahap prakiraan; sementara dijawab apa adanya
-        return ("Prakiraan Cuaca Mental belum tersedia, nanti bakal muncul di Beranda. "
-                "Sementara itu, cek deadline terdekatmu di halaman Deadline ya.")
-    if topik == "prediksi":
+        fakta, cadangan = fakta_prakiraan(user_id)
+        if fakta is None:
+            return cadangan
+    elif topik == "prediksi":
         fakta, cadangan = fakta_prediksi(data, user_id)
         if fakta is None or not fakta.get("perkiraan_stres_kalau_begitu"):
             return cadangan

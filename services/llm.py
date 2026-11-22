@@ -174,6 +174,14 @@ Contoh: "kapan aku paling stres minggu depan?"
 {"jenis":"tanya","tidur":null,"air":null,"olahraga":null,"stres":null,"pemicu":[],"topik":"prakiraan","balasan":null}
 Balas hanya JSON."""
 
+PROMPT_WRAPPED = """Kamu SKSehat. Tulis rekap mingguan ala "Wrapped" untuk seorang mahasiswa dari daftar fakta.
+Aturan: 3-4 kalimat mengalir, bahasa Indonesia santai, hangat, dan memberi semangat; 2-3 emoji yang pas.
+Pilih 3-4 fakta paling menarik; angka ditulis persis seperti di fakta, jangan menambah angka atau sebab baru.
+Jika ada hari berat, akui dengan lembut lalu soroti hal baiknya. Tanpa sapaan nama, tanpa diagnosis medis,
+tanpa markdown, tanpa kata bahasa Inggris.
+Contoh gaya: "Minggu ini kamu tidur 41 jam 😴. Hari paling tenangmu Sabtu ☀️, dan kamu berhasil melewati
+hari berat di Kamis. Pemicu terbesarmu masih tugas, tapi stresmu turun 0,6 dari minggu lalu."""
+
 PROMPT_JAWAB = """Kamu SKSehat, teman dan asisten kesehatan mahasiswa. Jawab pesan mahasiswa HANYA dari data JSON sistem.
 Aturan: bahasa Indonesia santai, hangat, dan mudah dimengerti (1-3 kalimat), seperti teman yang menjelaskan.
 Tanpa sapaan pembuka, tanpa kata bahasa Inggris, tanpa menyebut nama kunci data atau istilah teknis.

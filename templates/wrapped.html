@@ -2,5 +2,31 @@
 {% block title %}Wrapped{% endblock %}
 {% block content %}
 <h1>SKSehat Wrapped</h1>
-<p>Belum ada Wrapped.</p>
+
+{% if wrapped %}
+  {% set s = wrapped.statistik %}
+  <h2>{{ s.minggu_mulai[8:10] }}-{{ s.minggu_mulai[5:7] }} s.d. {{ s.minggu_akhir[8:10] }}-{{ s.minggu_akhir[5:7] }}-{{ s.minggu_akhir[0:4] }}</h2>
+  <p>{{ wrapped.narasi }}</p>
+  <ul>
+    <li>Total tidur: {{ s.total_tidur_jam }} jam (rata-rata {{ s.rata_tidur_jam }} jam)</li>
+    <li>Total olahraga: {{ s.total_olahraga_menit }} menit</li>
+    <li>Rata-rata stres: {{ s.rata_stres }}{% if s.perubahan_stres is not none %} ({{ '%+.1f'|format(s.perubahan_stres) }} dari minggu lalu){% endif %}</li>
+    {% if s.hari_paling_tenang %}<li>Hari paling tenang: {{ s.hari_paling_tenang.hari }} (stres {{ s.hari_paling_tenang.stres }})</li>{% endif %}
+    {% if s.hari_paling_berat %}<li>Hari paling berat: {{ s.hari_paling_berat.hari }} (stres {{ s.hari_paling_berat.stres }})</li>{% endif %}
+    {% if s.pemicu_terbesar %}<li>Pemicu terbesar: {{ s.pemicu_terbesar }}</li>{% endif %}
+    {% if s.pola_terbanyak %}<li>Pola hari terbanyak: {{ s.pola_terbanyak }}</li>{% endif %}
+    <li>Hari tercatat: {{ s.hari_tercatat }}/7</li>
+  </ul>
+{% else %}
+  <p>Belum ada Wrapped. Catat kebiasaanmu minggu ini, rekapnya muncul setiap Minggu malam.</p>
+{% endif %}
+
+{% if arsip|length > 1 %}
+  <h2>Arsip</h2>
+  <ul>
+    {% for w in arsip %}
+      <li><a href="{{ url_for('main.wrapped', minggu=w.minggu_mulai.isoformat()) }}">Minggu {{ w.minggu_mulai.strftime('%d-%m-%Y') }}</a></li>
+    {% endfor %}
+  </ul>
+{% endif %}
 {% endblock %}

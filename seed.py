@@ -39,12 +39,14 @@ SEMESTER = "Ganjil 2026/2027"
 
 # --- Parameter pola stres -------------------------------------------------
 # Penalti kuadrat di atas batas ini membuat kurva stres melengkung.
-BATAS_TIDUR, PENALTI_TIDUR = 8.0, 0.8
+# Penalti tidur sengaja tidak terlalu besar (0,4) supaya secara umum tidur lebih lama
+# tetap menurunkan stres (dipakai what-if prakiraan), tapi tidur berlebih tetap merugikan.
+BATAS_TIDUR, PENALTI_TIDUR = 8.0, 0.4
 BATAS_OLAHRAGA, PENALTI_OLAHRAGA = 40, 0.001
 # Titik optimum "asli" (turunan rumus stres = 0), dipakai untuk menguji Sweet Spot:
-#   -0,7  + 2*0,8*(t - 8)    = 0  ->  t = 8 + 0,7/1,6
+#   -0,7  + 2*0,4*(t - 8)    = 0  ->  t = 8 + 0,7/0,8
 #   -0,02 + 2*0,001*(o - 40) = 0  ->  o = 40 + 0,02/0,002
-OPTIMUM_TIDUR = BATAS_TIDUR + 0.7 / (2 * PENALTI_TIDUR)  # ~8,44 jam
+OPTIMUM_TIDUR = BATAS_TIDUR + 0.7 / (2 * PENALTI_TIDUR)  # ~8,88 jam
 OPTIMUM_OLAHRAGA = BATAS_OLAHRAGA + 0.02 / (2 * PENALTI_OLAHRAGA)  # 50 menit
 
 # --- Jadwal kuliah contoh (hari: 0 = Senin) --------------------------------
