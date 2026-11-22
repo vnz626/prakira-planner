@@ -1,120 +1,114 @@
 {% extends "base.html" %}
 {% block title %}Beranda{% endblock %}
+
+{% macro label_hari(h, loop) -%}
+  {%- if loop.index0 == 0 %}Hari ini{% elif loop.index0 == 1 %}Besok{% else %}{{ h.hari[:3] }}, {{ h.tanggal[8:10]|int }}{% endif -%}
+{%- endmacro %}
+
 {% block content %}
-<h1>SKSehat</h1>
+<h1>Hai, {{ nama }} 👋</h1>
 
-{# ---------------- Prakiraan Cuaca Mental ---------------- #}
-<h2>Prakiraan Cuaca Mental</h2>
-{% if prakiraan.cukup %}
-  <table border="1" cellpadding="4" id="tabel-prakiraan">
-    <thead><tr><th>Hari</th><th>Cuaca</th><th>Skor</th><th>Alasan</th></tr></thead>
-    <tbody>
+{# ---------------- 1. Prakiraan Cuaca Mental (fokus utama) ---------------- #}
+<section class="kartu" aria-labelledby="judul-prakiraan">
+  <div class="kepala-kartu">
+    <h2 class="judul-kartu" id="judul-prakiraan">Prakiraan 7 hari</h2>
+    {% if prakiraan.cukup and prakiraan.asumsi.tidur_3hari < 8 %}
+      <button type="button" id="tombol-whatif-tidur" aria-pressed="false"
+              data-url="{{ url_for('api.prakiraan') }}" data-tidur="8">Kalau aku tidur 8 jam?</button>
+    {% endif %}
+  </div>
+
+  {% if prakiraan.cukup %}
+    {% if peringatan %}
+      {% set p = peringatan[0] %}
+      <p class="peringatan" role="status">
+        <span aria-hidden="true">⛈️</span>
+        {% if p.tanggal == prakiraan.hari[0].tanggal %}Hari ini{% elif p.tanggal == prakiraan.hari[1].tanggal %}Besok{% else %}{{ p.hari }}{% endif %}
+        kayaknya berat, siapin tidur cukup ya.
+      </p>
+    {% endif %}
+
+    <div class="deret-cuaca" id="deret-cuaca">
       {% for h in prakiraan.hari %}
-        <tr>
-          <td>{{ h.hari }}, {{ h.tanggal[8:10] }}-{{ h.tanggal[5:7] }}</td>
-          <td>{{ h.cuaca_ikon }} {{ h.cuaca_nama }}</td>
-          <td>{{ h.skor }}</td>
-          <td>
-            <details>
-              <summary>{{ h.alasan }}</summary>
-              Kontribusi faktor (poin stres dibanding hari biasa):
-              <ul>
-                {% for f, v in h.kontribusi.items() %}<li>{{ f }}: {{ '%+.2f'|format(v) }}</li>{% endfor %}
-              </ul>
-            </details>
-          </td>
-        </tr>
+        <button type="button" class="hari-cuaca cuaca-{{ h.cuaca_kunci }}" data-indeks="{{ loop.index0 }}"
+                aria-pressed="{{ 'true' if loop.first else 'false' }}" aria-controls="detail-hari">
+          <span class="hari-nama">{{ label_hari(h, loop) }}</span>
+          <span class="hari-ikon" aria-hidden="true">{{ h.cuaca_ikon }}</span>
+          <span class="cuaca-angka" data-skor>{{ h.skor|string|replace('.', ',') }}</span>
+          <span class="cuaca-kata" data-kata>{{ h.cuaca_nama }}</span>
+          <span class="hari-alasan" data-alasan>{{ h.alasan }}</span>
+        </button>
       {% endfor %}
-    </tbody>
-  </table>
-  {# Tombol what-if hanya masuk akal jika kebiasaan tidur sekarang kurang dari 8 jam #}
-  {% if prakiraan.asumsi.tidur_3hari < 8 %}
-    <p>
-      <button type="button" id="tombol-whatif-tidur" data-url="{{ url_for('api.prakiraan') }}" data-tidur="8">Kalau aku tidur 8 jam?</button>
-      <span id="status-whatif"></span>
-    </p>
+    </div>
+
+    {# Rincian hari yang dipilih (diisi dashboard.js dari data di bawah) #}
+    <div class="detail-hari" id="detail-hari" aria-live="polite"></div>
+    <script type="application/json" id="data-prakiraan">{{ prakiraan|tojson }}</script>
   {% else %}
-    <p>Tidurmu 3 hari terakhir sudah cukup ({{ prakiraan.asumsi.tidur_3hari|round(1)|string|replace('.', ',') }} jam), pertahankan ya.</p>
+    <p>{{ prakiraan.pesan|replace('Data belum cukup: ', '') }} Yuk mulai cerita lewat kotak di bawah.</p>
   {% endif %}
-  <p>Asumsi kebiasaan (rata-rata 3 hari terakhir): tidur {{ prakiraan.asumsi.tidur_3hari }} jam,
-     olahraga {{ prakiraan.asumsi.olahraga_3hari }} menit.</p>
-  <ul>{% for k in prakiraan.insight[:3] %}<li>{{ k }}</li>{% endfor %}</ul>
-{% else %}
-  <p>{{ prakiraan.pesan }}</p>
-{% endif %}
+</section>
 
-{# ---------------- Hari ini ---------------- #}
-<h2>Hari ini ({{ tanggal.strftime('%d-%m-%Y') }})</h2>
-{% set k = data.hari_ini %}
-{% if k.ada_catatan %}
-  <ul>
-    <li>Tidur: {{ k.tidur.nilai if k.tidur.nilai is not none else '-' }} jam ({{ k.tidur.status or '-' }})</li>
-    <li>Air: {{ k.air.nilai }}/{{ k.air.target }} gelas ({{ k.air.status }})</li>
-    <li>Olahraga: {{ k.olahraga.nilai }} menit ({{ k.olahraga.status }})</li>
-    <li>Stres: {{ k.stres.nilai if k.stres.nilai is not none else '-' }}/10 ({{ k.stres.status or '-' }})</li>
-  </ul>
-{% else %}
-  <p>Belum ada catatan hari ini. <a href="{{ url_for('main.chat') }}">Ceritain harimu</a> atau
-     <a href="{{ url_for('main.riwayat_tambah') }}">tambah manual</a>.</p>
-{% endif %}
-
-<h2>Rekomendasi Hari Ini</h2>
-<ul>{% for s in data.rekomendasi %}<li>{{ s }}</li>{% endfor %}</ul>
-
-{# ---------------- Tren & pola ---------------- #}
-<h2>Tren 7 hari</h2>
-<table border="1" cellpadding="4">
-  <thead><tr><th>Tanggal</th><th>Tidur</th><th>Air</th><th>Olahraga</th><th>Stres</th></tr></thead>
-  <tbody>
-    {% for i in range(data.tren.tanggal|length) %}
-      <tr>
-        <td>{{ data.tren.tanggal[i] }}</td>
-        {% for kolom in ['tidur', 'air', 'olahraga', 'stres'] %}
-          <td>{{ data.tren[kolom][i] if data.tren[kolom][i] is not none else '-' }}</td>
-        {% endfor %}
-      </tr>
-    {% endfor %}
-  </tbody>
-</table>
-<p>Rata-rata stres per hari:
-  {% for r in data.stres_per_hari %}{{ r.hari }} {{ r.rata_stres if r.rata_stres is not none else '-' }}{% if not loop.last %}, {% endif %}{% endfor %}.
-  {% if data.hari_terberat %}Hari terberatmu biasanya {{ data.hari_terberat }}.{% endif %}
-</p>
-
-<h2>Pola Hari (K-Means)</h2>
-{% if cluster.cukup %}
-  <p>Hari ini: {{ cluster.label_hari_ini or 'belum lengkap dicatat' }}.</p>
-  <table border="1" cellpadding="4">
-    <thead><tr><th>Pola</th><th>Jumlah hari</th><th>Tidur</th><th>Air</th><th>Olahraga</th><th>Stres</th></tr></thead>
-    <tbody>
-      {% for label, n in cluster.distribusi.items() %}
-        {% set c = cluster.centroid[label] %}
-        <tr><td>{{ label }}</td><td>{{ n }}</td><td>{{ c.tidur }}</td><td>{{ c.air }}</td><td>{{ c.olahraga }}</td><td>{{ c.stres }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-{% else %}
-  <p>{{ cluster.pesan }}</p>
-{% endif %}
-
-<h2>Prediksi Stres (Regresi)</h2>
-{% if regresi.cukup %}
-  <ul>{% for k in regresi.insight %}<li>{{ k }}</li>{% endfor %}</ul>
-  <p>Evaluasi (data uji {{ regresi.evaluasi.jumlah_uji }} hari terakhir): R² {{ regresi.evaluasi.r2 }},
-     MAE {{ regresi.evaluasi.mae }}.</p>
-
-  <h3>Simulator what-if</h3>
-  <form id="form-simulator" data-url="{{ url_for('api.prediksi_stres') }}">
-    <label>Tidur <input type="range" name="tidur" min="3" max="11" step="0.5" value="7"> <output>7</output> jam</label><br>
-    <label>Air <input type="range" name="air" min="0" max="15" step="1" value="8"> <output>8</output> gelas</label><br>
-    <label>Olahraga <input type="range" name="olahraga" min="0" max="120" step="5" value="30"> <output>30</output> menit</label>
+{# ---------------- 2. Check-in ---------------- #}
+<section class="kartu" aria-labelledby="judul-checkin">
+  <h2 class="judul-kartu" id="judul-checkin">Gimana harimu?</h2>
+  <p class="gelembung" id="balasan-checkin" aria-live="polite">{{ data.rekomendasi[0] }}</p>
+  <form class="form-checkin" id="form-checkin" data-url="{{ url_for('api.chat') }}"
+        data-url-data="{{ url_for('api.data') }}" data-url-prakiraan="{{ url_for('api.prakiraan') }}">
+    <label class="sembunyi-visual" for="input-checkin">Ceritain harimu</label>
+    <textarea id="input-checkin" name="pesan" rows="1" maxlength="1000" required
+              placeholder="semalem tidur 6 jam, tugas numpuk..."></textarea>
+    <button type="submit" class="tombol-utama" id="tombol-checkin">
+      <i class="ti ti-send ikon" aria-hidden="true"></i>Kirim
+    </button>
   </form>
-  <p>Prediksi stres: <strong id="hasil-simulator">-</strong></p>
-{% else %}
-  <p>{{ regresi.pesan }}</p>
-{% endif %}
+</section>
 
-<p><a href="{{ url_for('main.riwayat') }}">Lihat riwayat catatan</a></p>
+{# ---------------- 3. Ringkasan hari ini ---------------- #}
+{% set k = data.hari_ini %}
+<section class="kartu" aria-labelledby="judul-hari-ini">
+  <div class="kepala-kartu">
+    <h2 class="judul-kartu" id="judul-hari-ini">Hari ini</h2>
+    <a href="{{ url_for('main.riwayat') }}">Riwayat</a>
+  </div>
+  <div class="ringkasan-hari" id="ringkasan-hari">
+    {% for kolom, ikon, satuan, label in [
+        ('tidur', 'ti-moon-stars', 'jam', 'Tidur'),
+        ('air', 'ti-droplet', '/' ~ k.air.target ~ ' gelas', 'Air'),
+        ('olahraga', 'ti-run', 'menit', 'Olahraga')] %}
+      {% set item = k[kolom] %}
+      {% set kosong = not k.ada_catatan or item.nilai is none %}
+      <div class="ringkas status-{{ item.status or 'kosong' }}" data-kolom="{{ kolom }}">
+        <i class="ti {{ ikon }} ikon" aria-hidden="true"></i>
+        <span class="sembunyi-visual">{{ label }}:</span>
+        <span><span class="angka-utama" data-nilai>{{ '–' if kosong else (item.nilai|string|replace('.0', '')|replace('.', ',')) }}</span><span class="ringkas-satuan" data-satuan {% if kosong %}hidden{% endif %}>{{ satuan }}</span></span>
+        <span class="ringkas-status" data-kata>{{ label }} · {{ 'belum dicatat' if kosong else item.kata }}</span>
+      </div>
+    {% endfor %}
+  </div>
+</section>
 
+{# ---------------- 4. Grafik tren ---------------- #}
+<section class="kartu" aria-labelledby="judul-tren">
+  <div class="kepala-kartu">
+    <h2 class="judul-kartu" id="judul-tren">Tren</h2>
+    <div class="pilihan-rentang" role="group" aria-label="Rentang grafik">
+      <button type="button" data-rentang="7" aria-pressed="true">7 hari</button>
+      <button type="button" data-rentang="30" aria-pressed="false">30 hari</button>
+    </div>
+  </div>
+  <div class="legenda" aria-hidden="true">
+    <span><i class="legenda-tidur"></i>Tidur (jam)</span>
+    <span><i class="legenda-stres"></i>Stres (1-10)</span>
+  </div>
+  <div class="wadah-grafik">
+    <canvas id="grafik-tren" role="img" aria-label="Grafik tidur dan stres harian"></canvas>
+  </div>
+  <script type="application/json" id="data-tren">{{ data.tren|tojson }}</script>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 {% endblock %}

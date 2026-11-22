@@ -8,7 +8,7 @@ from datetime import date, datetime
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
-from models import DEFAULT_USER_ID, CatatanHarian, ChatHistory, Deadline, JadwalKuliah, Wrapped, db
+from models import DEFAULT_USER_ID, CatatanHarian, ChatHistory, Deadline, JadwalKuliah, Profil, Wrapped, db
 from services import clustering, prediksi
 from services import insight as layanan_insight  # nama 'insight' dipakai fungsi halaman /insight
 from services import jadwal as layanan_jadwal
@@ -85,14 +85,16 @@ def validasi_deadline(form):
 
 @main_bp.route("/")
 def dashboard():
-    # Semua angka dihitung di services; grafik Chart.js ditambahkan di tahap desain
+    # Beranda: prakiraan 7 hari, check-in, ringkasan hari ini, satu grafik tren.
+    # Pola hari dan simulator regresi ada di halaman Insight.
+    prakiraan = prediksi.prakiraan_7_hari()
+    profil = db.session.get(Profil, DEFAULT_USER_ID)
     return render_template(
         "dashboard.html",
-        tanggal=date.today(),
+        nama=profil.nama if profil else "Mahasiswa",
         data=layanan_insight.data_dashboard(7),
-        prakiraan=prediksi.prakiraan_7_hari(),
-        cluster=clustering.analisis_cluster(dengan_evaluasi=False),
-        regresi=prediksi.analisis_regresi(),
+        prakiraan=prakiraan,
+        peringatan=prediksi.peringatan_dini(prakiraan=prakiraan) if prakiraan.get("cukup") else [],
     )
 
 
@@ -280,6 +282,7 @@ def insight():
         pemicu=layanan_insight.statistik_pemicu(),
         sweet=layanan_insight.sweet_spot(),
         cluster=clustering.analisis_cluster(dengan_evaluasi=False),
+        regresi=prediksi.analisis_regresi(),  # simulator what-if (dipindah dari Beranda)
     )
 
 

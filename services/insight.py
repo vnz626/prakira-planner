@@ -109,6 +109,19 @@ def status_kebiasaan(kolom, nilai):
     return None
 
 
+KATA_STATUS = {
+    "tidur": {"hijau": "pas", "kuning": "hampir pas", "merah": "perlu dibenahi"},
+    "air": {"hijau": "target tercapai", "kuning": "sedikit lagi", "merah": "masih kurang"},
+    "olahraga": {"hijau": "cukup aktif", "kuning": "sedikit lagi", "merah": "masih kurang"},
+    "stres": {"hijau": "tenang", "kuning": "sedang", "merah": "tinggi"},
+}
+
+
+def kata_status(kolom, status):
+    """Kata pendamping warna status, supaya status tidak hanya ditunjukkan lewat warna."""
+    return KATA_STATUS[kolom].get(status, "belum dicatat") if status else "belum dicatat"
+
+
 def data_dashboard(jumlah_hari=7, user_id=DEFAULT_USER_ID):
     """Kartu hari ini, tren harian, dan rata-rata stres per hari dalam seminggu."""
     hari_ini = date.today()
@@ -127,10 +140,12 @@ def data_dashboard(jumlah_hari=7, user_id=DEFAULT_USER_ID):
         tren[kolom] = [getattr(catatan[t], kolom) if t in catatan else None for t in tanggal]
 
     c = catatan.get(hari_ini)
-    kartu = {
-        kolom: {"nilai": getattr(c, kolom) if c else None, "status": status_kebiasaan(kolom, getattr(c, kolom) if c else None)}
-        for kolom in ("tidur", "air", "olahraga", "stres")
-    }
+    kartu = {}
+    for kolom in ("tidur", "air", "olahraga", "stres"):
+        nilai = getattr(c, kolom) if c else None
+        # Air & olahraga bernilai 0 di catatan baru; tanpa catatan dianggap belum dicatat
+        status = status_kebiasaan(kolom, nilai)
+        kartu[kolom] = {"nilai": nilai, "status": status, "kata": kata_status(kolom, status)}
     kartu["air"]["target"] = TARGET_AIR
 
     # Rata-rata stres per hari dalam seminggu dihitung dari SEMUA catatan (bukan hanya rentang ini)

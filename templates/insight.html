@@ -56,5 +56,24 @@
   <p>{{ cluster.pesan }}</p>
 {% endif %}
 
+<h2>Simulator stres</h2>
+{# Dipindah dari Beranda di tahap 17; ditata ulang di tahap 19 #}
+{% if regresi.cukup %}
+  <ul>{% for k in regresi.insight %}<li>{{ k }}</li>{% endfor %}</ul>
+  <form id="form-simulator" data-url="{{ url_for('api.prediksi_stres') }}">
+    <label>Tidur <input type="range" name="tidur" min="3" max="11" step="0.5" value="7"> <output>7</output> jam</label>
+    <label>Air <input type="range" name="air" min="0" max="15" step="1" value="8"> <output>8</output> gelas</label>
+    <label>Olahraga <input type="range" name="olahraga" min="0" max="120" step="5" value="30"> <output>30</output> menit</label>
+  </form>
+  <p>Prediksi stres: <strong id="hasil-simulator">-</strong></p>
+  <p>Evaluasi (data uji {{ regresi.evaluasi.jumlah_uji }} hari terakhir): R² {{ regresi.evaluasi.r2 }}, MAE {{ regresi.evaluasi.mae }}.</p>
+{% else %}
+  <p>{{ regresi.pesan }}</p>
+{% endif %}
+
 <p><a href="{{ url_for('main.wrapped') }}">Lihat SKSehat Wrapped</a></p>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/insight.js') }}"></script>
 {% endblock %}

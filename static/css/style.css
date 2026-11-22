@@ -435,3 +435,155 @@ tr:last-child td { border-bottom: 0; }
   width: 1px; height: 1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
 }
+
+/* =========================================================================
+   Halaman Beranda
+   ========================================================================= */
+.kepala-kartu {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: var(--jarak-1);
+}
+.kepala-kartu .judul-kartu { margin: 0; }
+.kepala-kartu .tombol, .kepala-kartu button { min-height: 40px; padding: 8px 14px; font-size: var(--ukuran-kecil); }
+
+.peringatan {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px var(--jarak-1);
+  margin-bottom: var(--jarak-1);
+  border-radius: var(--radius-kecil);
+  background: color-mix(in srgb, var(--badai) 12%, transparent);
+}
+
+/* Deretan 7 kartu cuaca: digeser di HP, 7 kolom di laptop */
+.deret-cuaca {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(104px, 1fr);
+  gap: 8px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 4px;
+  margin: 0 calc(-1 * var(--jarak-1));
+  padding-inline: var(--jarak-1);
+  scrollbar-width: thin;
+}
+@media (min-width: 768px) {
+  .deret-cuaca { grid-auto-columns: 1fr; margin: 0; padding-inline: 0; overflow-x: visible; }
+}
+
+.hari-cuaca {
+  --warna-cuaca: var(--berawan);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 0;
+  padding: 12px;
+  scroll-snap-align: start;
+  text-align: left;
+  border: 1px solid var(--garis);
+  border-radius: var(--radius-kecil);
+  background: color-mix(in srgb, var(--warna-cuaca) 8%, var(--kartu));
+  font-weight: 400;
+}
+.hari-cuaca:hover { background: color-mix(in srgb, var(--warna-cuaca) 14%, var(--kartu)); }
+.hari-cuaca[aria-pressed="true"] { border-color: var(--warna-cuaca); box-shadow: inset 0 0 0 1px var(--warna-cuaca); }
+.hari-cuaca.cuaca-tenang { --warna-cuaca: var(--tenang); }
+.hari-cuaca.cuaca-berawan { --warna-cuaca: var(--berawan); }
+.hari-cuaca.cuaca-hujan { --warna-cuaca: var(--hujan); }
+.hari-cuaca.cuaca-badai { --warna-cuaca: var(--badai); }
+.hari-nama { font-weight: 600; font-size: var(--ukuran-kecil); }
+.hari-ikon { font-size: 28px; line-height: 1.1; }
+.hari-cuaca .cuaca-angka { line-height: 1; }
+.hari-cuaca .cuaca-kata { font-size: var(--ukuran-kecil); }
+.hari-alasan {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--teks-pendukung);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+/* Rincian satu hari */
+.detail-hari {
+  margin-top: var(--jarak-1);
+  padding-top: var(--jarak-1);
+  border-top: 1px solid var(--garis);
+}
+.detail-hari h3 { margin: 0 0 6px; }
+.detail-hari p { margin-bottom: 12px; }
+.daftar-faktor { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.faktor {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) 2fr auto;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--ukuran-kecil);
+}
+.faktor-batang { height: 8px; border-radius: 4px; background: var(--permukaan-lembut); overflow: hidden; }
+.faktor-isi { height: 100%; border-radius: 4px; }
+.faktor-naik .faktor-isi { background: var(--hujan); }
+.faktor-turun .faktor-isi { background: var(--tenang); }
+.faktor-nilai { min-width: 72px; text-align: right; font-weight: 600; }
+
+/* Check-in */
+.gelembung {
+  position: relative;
+  padding: 12px var(--jarak-1);
+  border-radius: var(--radius-kecil) var(--radius-kecil) var(--radius-kecil) 4px;
+  background: var(--permukaan-lembut);
+}
+.form-checkin { display: flex; gap: 8px; align-items: flex-end; }
+.form-checkin textarea { min-height: 48px; margin-top: 0; }
+.form-checkin button { flex-shrink: 0; }
+
+/* Ringkasan hari ini */
+.ringkasan-hari { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ringkas {
+  --warna-status: var(--garis-kuat);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px;
+  border-radius: var(--radius-kecil);
+  background: color-mix(in srgb, var(--warna-status) 10%, transparent);
+}
+.ringkas .ikon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  color: var(--warna-status);
+  background: color-mix(in srgb, var(--warna-status) 18%, transparent);
+}
+.ringkas .angka-utama { font-size: 28px; }
+.ringkas-satuan { font-size: var(--ukuran-kecil); font-weight: 500; margin-left: 2px; }
+.ringkas-status { font-size: var(--ukuran-kecil); color: var(--teks-pendukung); }
+.status-hijau { --warna-status: var(--tenang); }
+.status-kuning { --warna-status: var(--hujan); }
+.status-merah { --warna-status: var(--badai); }
+@media (min-width: 576px) { .ringkas .angka-utama { font-size: var(--ukuran-angka); } }
+
+/* Grafik tren */
+.pilihan-rentang { display: inline-flex; gap: 4px; padding: 4px; border-radius: var(--radius-kecil); background: var(--permukaan-lembut); }
+.pilihan-rentang button { min-height: 32px; padding: 4px 12px; border: 0; background: transparent; font-size: var(--ukuran-kecil); }
+.pilihan-rentang button[aria-pressed="true"] { background: var(--kartu); box-shadow: var(--bayangan); }
+.legenda { display: flex; gap: var(--jarak-1); margin-bottom: 8px; font-size: var(--ukuran-kecil); }
+.legenda span { display: inline-flex; align-items: center; gap: 6px; }
+.legenda i { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
+.legenda-tidur { background: var(--aksen); }
+.legenda-stres { background: var(--hujan); }
+.wadah-grafik { position: relative; height: 220px; }
+.faktor-lainnya { margin-top: 12px; }
+.faktor-lainnya summary { cursor: pointer; color: var(--tautan); font-size: var(--ukuran-kecil); font-weight: 600; margin-bottom: 10px; }
