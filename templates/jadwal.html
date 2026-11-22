@@ -2,6 +2,8 @@
 {% block title %}Jadwal{% endblock %}
 {% block content %}
 <h1>Jadwal Kuliah</h1>
+{# Deadline tidak punya menu sendiri di navigasi utama; tautannya ada di halaman Jadwal #}
+<p><a href="{{ url_for('main.deadline') }}">Lihat deadline</a></p>
 
 {% if semua_semester|length > 1 %}
   <p>

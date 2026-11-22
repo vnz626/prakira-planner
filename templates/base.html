@@ -2,40 +2,109 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}SKSehat{% endblock %} · SKSehat</title>
+  <meta name="theme-color" content="#F4F8FC" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#071A2B" media="(prefers-color-scheme: dark)">
+
+  {# Terapkan tema pilihan sebelum halaman digambar, supaya tidak berkedip #}
+  <script>
+    try {
+      var tema = localStorage.getItem("sks-tema");
+      if (tema === "light" || tema === "dark") document.documentElement.setAttribute("data-theme", tema);
+    } catch (e) {}
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+  {% block head %}{% endblock %}
 </head>
 <body>
-  <nav>
-    <a href="{{ url_for('main.dashboard') }}">Beranda</a> |
-    <a href="{{ url_for('main.chat') }}">Chat</a> |
-    <a href="{{ url_for('main.jadwal') }}">Jadwal</a> |
-    <a href="{{ url_for('main.deadline') }}">Deadline</a> |
-    <a href="{{ url_for('main.insight') }}">Insight</a> |
-    <a href="{{ url_for('main.wrapped') }}">Wrapped</a> |
-    <a href="{{ url_for('main.riwayat') }}">Riwayat</a> |
-    <a href="{{ url_for('profil.profil') }}">Profil</a>
+{# Menu aktif mengikuti halaman induknya: Riwayat -> Beranda, Deadline -> Jadwal, Wrapped -> Insight #}
+{% set nav_ep = request.endpoint or '' %}
+{% if nav_ep.startswith('main.riwayat') or nav_ep == 'main.dashboard' %}{% set nav_aktif = 'beranda' %}
+{% elif nav_ep == 'main.chat' %}{% set nav_aktif = 'chat' %}
+{% elif nav_ep.startswith('main.jadwal') or nav_ep.startswith('main.deadline') %}{% set nav_aktif = 'jadwal' %}
+{% elif nav_ep in ('main.insight', 'main.wrapped') %}{% set nav_aktif = 'insight' %}
+{% elif nav_ep.startswith('profil.') %}{% set nav_aktif = 'profil' %}
+{% else %}{% set nav_aktif = '' %}{% endif %}
+{% set nav_menu = [
+  ('beranda', 'main.dashboard', 'ti-home', 'Beranda'),
+  ('chat', 'main.chat', 'ti-message-circle', 'Chat'),
+  ('jadwal', 'main.jadwal', 'ti-calendar', 'Jadwal'),
+  ('insight', 'main.insight', 'ti-bulb', 'Insight'),
+  ('profil', 'profil.profil', 'ti-user', 'Profil'),
+] %}
+
+<div class="app">
+  {# Sidebar (laptop) #}
+  <aside class="sidebar" aria-label="Navigasi utama">
+    <a class="merek" href="{{ url_for('main.dashboard') }}">
+      <span class="merek-logo" aria-hidden="true"><i class="ti ti-cloud"></i></span>SKSehat
+    </a>
+    <nav class="nav-samping">
+      {% for kunci, endpoint, ikon, label in nav_menu %}
+        <a href="{{ url_for(endpoint) }}" {% if nav_aktif == kunci %}aria-current="page"{% endif %}>
+          <i class="ti {{ ikon }} ikon" aria-hidden="true"></i>{{ label }}
+        </a>
+      {% endfor %}
+    </nav>
+    <div class="sidebar-bawah">
+      <button type="button" class="tombol-teks" data-ganti-tema>
+        <i class="ti ti-moon ikon" aria-hidden="true" data-ikon-tema></i><span data-label-tema>Mode gelap</span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="konten">
+    {# Top bar (HP) #}
+    <header class="topbar">
+      <a class="merek" href="{{ url_for('main.dashboard') }}">
+        <span class="merek-logo" aria-hidden="true"><i class="ti ti-cloud"></i></span>SKSehat
+      </a>
+      <button type="button" class="tombol-ikon" data-ganti-tema aria-label="Ganti mode gelap atau terang">
+        <i class="ti ti-moon ikon" aria-hidden="true" data-ikon-tema></i>
+      </button>
+    </header>
+
+    <main class="halaman" id="konten-utama">
+      {# Pesan sukses / error dari flash() #}
+      {% with pesan = get_flashed_messages(with_categories=true) %}
+        {% if pesan %}
+          <ul class="daftar-pesan" role="status">
+            {% for kategori, isi in pesan %}
+              <li class="pesan {{ 'pesan-error' if kategori == 'error' else 'pesan-sukses' }}">
+                <i class="ti {{ 'ti-alert-circle' if kategori == 'error' else 'ti-circle-check' }} ikon" aria-hidden="true"></i>
+                <span><span class="sembunyi-visual">{{ 'Gagal' if kategori == 'error' else 'Berhasil' }}: </span>{{ isi }}</span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+
+      <footer class="catatan-kaki">
+        SKSehat bukan alat diagnosis medis. Jika stres terasa berat, hubungi konselor kampus atau tenaga profesional.
+      </footer>
+    </main>
+  </div>
+
+  {# Bottom navigation (HP) #}
+  <nav class="bottom-nav" aria-label="Navigasi utama">
+    {% for kunci, endpoint, ikon, label in nav_menu %}
+      <a href="{{ url_for(endpoint) }}" {% if nav_aktif == kunci %}aria-current="page"{% endif %}>
+        <i class="ti {{ ikon }} ikon" aria-hidden="true"></i>{{ label }}
+      </a>
+    {% endfor %}
   </nav>
-  <hr>
+</div>
 
-  {# Pesan sukses / error dari flash() #}
-  {% with pesan = get_flashed_messages(with_categories=true) %}
-    {% if pesan %}
-      <ul>
-        {% for kategori, isi in pesan %}
-          <li><strong>{{ 'Gagal' if kategori == 'error' else 'OK' }}:</strong> {{ isi }}</li>
-        {% endfor %}
-      </ul>
-    {% endif %}
-  {% endwith %}
-
-  <main>
-    {% block content %}{% endblock %}
-  </main>
-
-  <hr>
-  <footer>
-    <small>SKSehat bukan alat diagnosis medis. Jika stres terasa berat, hubungi konselor kampus atau tenaga profesional.</small>
-  </footer>
+<script src="{{ url_for('static', filename='js/tema.js') }}"></script>
+{% block scripts %}{% endblock %}
 </body>
 </html>
