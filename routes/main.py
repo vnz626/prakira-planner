@@ -344,12 +344,17 @@ def jadwal_hapus(id):
 
 @main_bp.route("/insight")
 def insight():
+    # Kartu rekap hanya menampilkan Wrapped yang sudah ada (tidak memanggil LLM di sini)
+    wrapped_terbaru = (
+        Wrapped.query.filter_by(user_id=DEFAULT_USER_ID).order_by(Wrapped.minggu_mulai.desc()).first()
+    )
     return render_template(
         "insight.html",
         pemicu=layanan_insight.statistik_pemicu(),
         sweet=layanan_insight.sweet_spot(),
         cluster=clustering.analisis_cluster(dengan_evaluasi=False),
         regresi=prediksi.analisis_regresi(),  # simulator what-if (dipindah dari Beranda)
+        wrapped=layanan_insight.wrapped_ke_dict(wrapped_terbaru) if wrapped_terbaru else None,
     )
 
 
@@ -368,10 +373,17 @@ def wrapped():
         if terpilih is None:
             abort(404)
         terbaru = terpilih
+    data = layanan_insight.wrapped_ke_dict(terbaru) if terbaru else None
+    # "Cuaca" minggu itu dari rata-rata stres, untuk ikon di kartu Wrapped
+    cuaca = None
+    if data and data["statistik"].get("rata_stres") is not None:
+        cuaca = prediksi.kategori_cuaca(data["statistik"]["rata_stres"])
     return render_template(
         "wrapped.html",
-        wrapped=layanan_insight.wrapped_ke_dict(terbaru) if terbaru else None,
+        wrapped=data,
+        cuaca=cuaca,
         arsip=arsip,
+        nama_bulan=layanan_insight.NAMA_BULAN,
     )
 
 

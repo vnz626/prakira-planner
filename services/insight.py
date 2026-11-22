@@ -382,9 +382,9 @@ def statistik_mingguan(minggu_mulai, user_id=DEFAULT_USER_ID):
 def narasi_cadangan(s):
     """Narasi template jika LLM tidak tersedia."""
     kalimat = [f"Minggu ini kamu tidur total {_angka(s['total_tidur_jam'])} jam dan mencatat "
-               f"{s['hari_tercatat']} hari 😴."]
+               f"{s['hari_tercatat']} hari."]
     if s["hari_paling_tenang"] and s["hari_paling_berat"]:
-        kalimat.append(f"Hari paling tenangmu {s['hari_paling_tenang']['hari']} ☀️, "
+        kalimat.append(f"Hari paling tenangmu {s['hari_paling_tenang']['hari']}, "
                        f"dan hari terberatmu {s['hari_paling_berat']['hari']}.")
     if s["pemicu_terbesar"]:
         kalimat.append(f"Pemicu terbesarmu minggu ini {s['pemicu_terbesar']}.")

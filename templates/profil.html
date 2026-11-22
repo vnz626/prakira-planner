@@ -3,38 +3,73 @@
 {% block content %}
 <h1>Profil</h1>
 
-<form method="post" action="{{ url_for('profil.profil') }}">
-  <p>
-    <label>Nama panggilan<br>
-      <input type="text" name="nama" maxlength="100" value="{{ form.get('nama', '') }}" required>
+<form method="post" action="{{ url_for('profil.profil') }}" id="form-profil">
+  {# ---------------- Kamu ---------------- #}
+  <section class="kartu" aria-labelledby="judul-kamu">
+    <div class="profil-kepala">
+      <span class="avatar-inisial" aria-hidden="true">{{ (form.get('nama') or profil.nama or 'M')[:1]|upper }}</span>
+      <h2 class="judul-kartu" id="judul-kamu">Kamu</h2>
+    </div>
+    <label>Nama panggilan
+      <input type="text" name="nama" maxlength="100" value="{{ form.get('nama', '') }}" required autocomplete="nickname">
     </label>
-  </p>
-  <p>
-    <label>Jam check-in malam<br>
-      <input type="time" name="jam_checkin" value="{{ form.get('jam_checkin', '') }}" required>
-    </label>
-  </p>
-  <p>
-    <label>Jam prakiraan pagi<br>
-      <input type="time" name="jam_prakiraan" value="{{ form.get('jam_prakiraan', '') }}" required>
-    </label>
-  </p>
-  <p><button type="submit">Simpan</button></p>
+  </section>
+
+  {# ---------------- Pengingat bot ---------------- #}
+  <section class="kartu" aria-labelledby="judul-pengingat">
+    <h2 class="judul-kartu" id="judul-pengingat">Pengingat bot</h2>
+    <div class="form-baris">
+      <label>Check-in malam
+        <input type="time" name="jam_checkin" value="{{ form.get('jam_checkin', '') }}" required>
+      </label>
+      <label>Prakiraan pagi
+        <input type="time" name="jam_prakiraan" value="{{ form.get('jam_prakiraan', '') }}" required>
+      </label>
+    </div>
+  </section>
+
+  <div class="aksi-form aksi-profil">
+    <button type="submit" class="tombol-utama"><i class="ti ti-check ikon" aria-hidden="true"></i>Simpan</button>
+  </div>
 </form>
 
-<h2>Telegram</h2>
-{% if profil.telegram_chat_id %}
-  <p>Tertaut ke chat ID {{ profil.telegram_chat_id }}.</p>
-  <form method="post" action="{{ url_for('profil.putuskan_telegram') }}"
-        onsubmit="return confirm('Putuskan tautan Telegram?');">
-    <button type="submit">Putuskan tautan</button>
-  </form>
-{% else %}
-  {% if profil.kode_tautan %}
-    <p>Kirim pesan ini ke bot SKSehat: <code>/start {{ profil.kode_tautan }}</code></p>
+{# ---------------- Telegram ---------------- #}
+<section class="kartu" aria-labelledby="judul-telegram">
+  <div class="kepala-kartu">
+    <h2 class="judul-kartu" id="judul-telegram"><i class="ti ti-brand-telegram" aria-hidden="true"></i> Telegram</h2>
+    {% if profil.telegram_chat_id %}<span class="teks-pendukung">Tersambung</span>{% endif %}
+  </div>
+  {% if profil.telegram_chat_id %}
+    <p>Bot SKSehat tersambung ke chat ID <code>{{ profil.telegram_chat_id }}</code>.</p>
+    <form method="post" action="{{ url_for('profil.putuskan_telegram') }}" data-konfirmasi="Putuskan tautan Telegram?">
+      <button type="submit" class="tombol-teks tombol-bahaya"><i class="ti ti-unlink ikon" aria-hidden="true"></i>Putuskan tautan</button>
+    </form>
+  {% elif profil.kode_tautan %}
+    <p>Kirim pesan ini ke bot SKSehat di Telegram:</p>
+    <div class="kode-tautan">
+      <code id="perintah-tautan">/start {{ profil.kode_tautan }}</code>
+      <button type="button" class="tombol-ikon" data-salin="perintah-tautan" aria-label="Salin perintah">
+        <i class="ti ti-copy ikon" aria-hidden="true"></i>
+      </button>
+    </div>
+    <form method="post" action="{{ url_for('profil.tautkan_telegram') }}">
+      <button type="submit" class="tombol-teks">Buat kode baru</button>
+    </form>
+  {% else %}
+    <p class="teks-pendukung">Catat cerita dan terima prakiraan pagi langsung dari Telegram.</p>
+    <form method="post" action="{{ url_for('profil.tautkan_telegram') }}">
+      <button type="submit"><i class="ti ti-brand-telegram ikon" aria-hidden="true"></i>Hubungkan Telegram</button>
+    </form>
   {% endif %}
-  <form method="post" action="{{ url_for('profil.tautkan_telegram') }}">
-    <button type="submit">{{ 'Buat kode baru' if profil.kode_tautan else 'Hubungkan Telegram' }}</button>
-  </form>
-{% endif %}
+</section>
+
+{# ---------------- Tampilan ---------------- #}
+<section class="kartu" aria-labelledby="judul-tampilan">
+  <h2 class="judul-kartu" id="judul-tampilan">Tampilan</h2>
+  <div class="segmen" role="group" aria-label="Pilih tema">
+    <button type="button" data-pilih-tema="auto" aria-pressed="false"><i class="ti ti-device-laptop" aria-hidden="true"></i>Otomatis</button>
+    <button type="button" data-pilih-tema="light" aria-pressed="false"><i class="ti ti-sun" aria-hidden="true"></i>Terang</button>
+    <button type="button" data-pilih-tema="dark" aria-pressed="false"><i class="ti ti-moon" aria-hidden="true"></i>Gelap</button>
+  </div>
+</section>
 {% endblock %}

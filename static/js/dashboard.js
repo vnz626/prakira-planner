@@ -22,6 +22,11 @@
     if (teks !== undefined) el.textContent = teks;
     return el;
   }
+  // Salinan ikon cuaca garis dari <template id="ikon-cuaca-..."> (digambar sekali oleh server)
+  function ikonCuaca(kunci) {
+    const t = document.getElementById("ikon-cuaca-" + kunci);
+    return t ? t.content.firstElementChild.cloneNode(true) : document.createTextNode("");
+  }
   function bacaJSON(id) {
     const el = document.getElementById(id);
     return el ? JSON.parse(el.textContent) : null;
@@ -42,9 +47,12 @@
     detail.replaceChildren();
 
     detail.appendChild(buat("h3", "", `${h.hari}, ${tgl.getDate()} ${NAMA_BULAN[tgl.getMonth()]}`));
-    let kalimat = `${h.cuaca_ikon} ${h.cuaca_nama}, perkiraan stres ${skorTeks(h.skor)}`;
+    let kalimat = `${h.cuaca_nama}, perkiraan stres ${skorTeks(h.skor)}`;
     if (skorAwal) kalimat += ` (sebelumnya ${skorTeks(skorAwal[i])})`;
-    detail.appendChild(buat("p", "", `${kalimat}. Penyebab utama: ${h.alasan}.`));
+    const ringkas = buat("p", "ringkas-detail cuaca-" + h.cuaca_kunci);
+    ringkas.appendChild(ikonCuaca(h.cuaca_kunci));
+    ringkas.appendChild(buat("span", "", `${kalimat}. Penyebab utama: ${h.alasan}.`));
+    detail.appendChild(ringkas);
 
     // Batang kontribusi: berapa poin tiap faktor menaikkan/menurunkan stres dibanding hari biasa
     const faktor = Object.entries(h.kontribusi).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
@@ -79,7 +87,7 @@
     deret.querySelectorAll(".hari-cuaca").forEach((el, i) => {
       const h = prakiraan.hari[i];
       el.className = "hari-cuaca cuaca-" + h.cuaca_kunci;
-      el.querySelector(".hari-ikon").textContent = h.cuaca_ikon;
+      el.querySelector(".hari-ikon").replaceChildren(ikonCuaca(h.cuaca_kunci));
       el.querySelector("[data-skor]").textContent = skorTeks(h.skor);
       el.querySelector("[data-kata]").textContent = h.cuaca_nama;
       el.querySelector("[data-alasan]").textContent = h.alasan;

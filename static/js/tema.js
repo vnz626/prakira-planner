@@ -1,12 +1,28 @@
-// Tombol mode gelap/terang. Tanpa pilihan, tema mengikuti setelan perangkat.
+// Tema terang/gelap. Tanpa pilihan, tema mengikuti setelan perangkat ("Otomatis").
+// - [data-ganti-tema]          : tombol cepat di sidebar/top bar (bergantian terang <-> gelap)
+// - [data-pilih-tema=auto|...]  : pilihan di halaman Profil
 (function () {
   "use strict";
 
   const akar = document.documentElement;
   const media = window.matchMedia("(prefers-color-scheme: dark)");
 
+  function pilihanTersimpan() {
+    try { return localStorage.getItem("sks-tema") || "auto"; } catch (e) { return "auto"; }
+  }
+
   function temaSekarang() {
     return akar.getAttribute("data-theme") || (media.matches ? "dark" : "light");
+  }
+
+  function terapkan(pilihan) {
+    if (pilihan === "light" || pilihan === "dark") akar.setAttribute("data-theme", pilihan);
+    else akar.removeAttribute("data-theme");
+    try {
+      if (pilihan === "auto") localStorage.removeItem("sks-tema");
+      else localStorage.setItem("sks-tema", pilihan);
+    } catch (e) {}
+    perbaruiTombol();
   }
 
   function perbaruiTombol() {
@@ -21,15 +37,19 @@
     document.querySelectorAll("[data-ganti-tema]").forEach(function (tombol) {
       tombol.setAttribute("aria-pressed", String(gelap));
     });
+    const pilihan = pilihanTersimpan();
+    document.querySelectorAll("[data-pilih-tema]").forEach(function (tombol) {
+      tombol.setAttribute("aria-pressed", String(tombol.dataset.pilihTema === pilihan));
+    });
   }
 
   document.querySelectorAll("[data-ganti-tema]").forEach(function (tombol) {
     tombol.addEventListener("click", function () {
-      const baru = temaSekarang() === "dark" ? "light" : "dark";
-      akar.setAttribute("data-theme", baru);
-      try { localStorage.setItem("sks-tema", baru); } catch (e) {}
-      perbaruiTombol();
+      terapkan(temaSekarang() === "dark" ? "light" : "dark");
     });
+  });
+  document.querySelectorAll("[data-pilih-tema]").forEach(function (tombol) {
+    tombol.addEventListener("click", function () { terapkan(tombol.dataset.pilihTema); });
   });
 
   media.addEventListener("change", perbaruiTombol);

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_ikon_cuaca.html" import ikon_cuaca, template_ikon_cuaca %}
 {% block title %}Beranda{% endblock %}
 
 {% macro label_hari(h, loop) -%}
@@ -6,7 +7,7 @@
 {%- endmacro %}
 
 {% block content %}
-<h1>Hai, {{ nama }} 👋</h1>
+<h1>Hai, {{ nama }}</h1>
 
 {# ---------------- 1. Prakiraan Cuaca Mental (fokus utama) ---------------- #}
 <section class="kartu" aria-labelledby="judul-prakiraan">
@@ -21,8 +22,8 @@
   {% if prakiraan.cukup %}
     {% if peringatan %}
       {% set p = peringatan[0] %}
-      <p class="peringatan" role="status">
-        <span aria-hidden="true">⛈️</span>
+      <p class="peringatan cuaca-badai" role="status">
+        {{ ikon_cuaca('badai', 24) }}
         {% if p.tanggal == prakiraan.hari[0].tanggal %}Hari ini{% elif p.tanggal == prakiraan.hari[1].tanggal %}Besok{% else %}{{ p.hari }}{% endif %}
         kayaknya berat, siapin tidur cukup ya.
       </p>
@@ -33,7 +34,7 @@
         <button type="button" class="hari-cuaca cuaca-{{ h.cuaca_kunci }}" data-indeks="{{ loop.index0 }}"
                 aria-pressed="{{ 'true' if loop.first else 'false' }}" aria-controls="detail-hari">
           <span class="hari-nama">{{ label_hari(h, loop) }}</span>
-          <span class="hari-ikon" aria-hidden="true">{{ h.cuaca_ikon }}</span>
+          <span class="hari-ikon">{{ ikon_cuaca(h.cuaca_kunci, 36) }}</span>
           <span class="cuaca-angka" data-skor>{{ h.skor|string|replace('.', ',') }}</span>
           <span class="cuaca-kata" data-kata>{{ h.cuaca_nama }}</span>
           <span class="hari-alasan" data-alasan>{{ h.alasan }}</span>
@@ -44,6 +45,7 @@
     {# Rincian hari yang dipilih (diisi dashboard.js dari data di bawah) #}
     <div class="detail-hari" id="detail-hari" aria-live="polite"></div>
     <script type="application/json" id="data-prakiraan">{{ prakiraan|tojson }}</script>
+    {{ template_ikon_cuaca(36) }}
   {% else %}
     <p>{{ prakiraan.pesan|replace('Data belum cukup: ', '') }} Yuk mulai cerita lewat kotak di bawah.</p>
   {% endif %}

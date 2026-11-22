@@ -36,6 +36,23 @@
     }
   });
 
+  // Tombol [data-salin="id"] menyalin teks elemen itu ke clipboard
+  document.addEventListener("click", async function (e) {
+    const tombol = e.target.closest("[data-salin]");
+    if (!tombol) return;
+    const sumber = document.getElementById(tombol.dataset.salin);
+    if (!sumber) return;
+    try {
+      await navigator.clipboard.writeText(sumber.textContent.trim());
+      const ikon = tombol.querySelector(".ti");
+      if (ikon) {
+        ikon.classList.replace("ti-copy", "ti-check");
+        setTimeout(function () { ikon.classList.replace("ti-check", "ti-copy"); }, 1500);
+      }
+      tombol.setAttribute("aria-label", "Tersalin");
+    } catch (err) { /* clipboard tidak tersedia: pengguna bisa menyalin manual */ }
+  });
+
   // <form data-konfirmasi="Hapus ...?"> meminta konfirmasi sebelum dikirim
   document.addEventListener("submit", function (e) {
     const pesan = e.target.dataset && e.target.dataset.konfirmasi;

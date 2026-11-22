@@ -439,10 +439,10 @@ def fakta_prakiraan(user_id=DEFAULT_USER_ID):
     t = p["terberat"]
     fakta = {
         "hari_terberat": {"hari": t["hari"], "tanggal": t["tanggal"], "skor_stres": t["skor"],
-                          "cuaca": f"{t['cuaca_ikon']} {t['cuaca_nama']}", "alasan": t["alasan"]},
-        "prakiraan_7_hari": [f"{h['hari']} {h['cuaca_ikon']} {h['skor']} ({h['alasan']})" for h in p["hari"]],
+                          "cuaca": t["cuaca_nama"], "alasan": t["alasan"]},
+        "prakiraan_7_hari": [f"{h['hari']}: {h['cuaca_nama']} {h['skor']} ({h['alasan']})" for h in p["hari"]],
     }
-    cadangan = (f"Hari terberatmu kemungkinan {t['hari']} {t['cuaca_ikon']} (skor {angka(t['skor'])}), "
+    cadangan = (f"Hari terberatmu kemungkinan {t['hari']}, {t['cuaca_nama'].lower()} (skor {angka(t['skor'])}), "
                 f"karena {t['alasan']}.")
     return fakta, cadangan
 
