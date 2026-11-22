@@ -88,9 +88,11 @@
 
       {% block content %}{% endblock %}
 
+      {% block catatan_kaki %}
       <footer class="catatan-kaki">
         SKSehat bukan alat diagnosis medis. Jika stres terasa berat, hubungi konselor kampus atau tenaga profesional.
       </footer>
+      {% endblock %}
     </main>
   </div>
 
@@ -105,6 +107,7 @@
 </div>
 
 <script src="{{ url_for('static', filename='js/tema.js') }}"></script>
+<script src="{{ url_for('static', filename='js/ui.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

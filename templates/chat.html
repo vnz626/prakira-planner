@@ -1,24 +1,67 @@
 {% extends "base.html" %}
 {% block title %}Chat{% endblock %}
+
+{% macro gelembung_bot(teks) -%}
+  <div class="pesan-chat dari-bot">
+    <span class="avatar avatar-kecil" aria-hidden="true"><i class="ti ti-cloud"></i></span>
+    <div class="gelembung-chat">{{ teks }}</div>
+  </div>
+{%- endmacro %}
+
 {% block content %}
-<h1>Chat</h1>
+<div class="halaman-chat">
+  <div class="kepala-chat">
+    <span class="avatar" aria-hidden="true"><i class="ti ti-message-chatbot"></i></span>
+    <h1>Chat</h1>
+  </div>
 
-<div id="riwayat-chat">
-  {% for c in riwayat %}
-    <p><strong>Kamu</strong> ({{ c.waktu.strftime('%d-%m %H:%M') }}{{ ', Telegram' if c.sumber == 'telegram' }}): {{ c.pesan }}</p>
-    <p><strong>SKSehat</strong>: {{ c.balasan }}</p>
-  {% else %}
-    <p id="chat-kosong">Belum ada obrolan. Coba ceritain harimu, misalnya "semalem cuma tidur 5 jam, laporan numpuk".</p>
-  {% endfor %}
+  <div class="daftar-chat" id="daftar-chat" aria-live="polite">
+    {% set ns = namespace(tanggal=None) %}
+    {% for c in riwayat %}
+      {% if c.tanggal != ns.tanggal %}
+        <div class="pemisah-tanggal">{{ c.tanggal }}</div>
+        {% set ns.tanggal = c.tanggal %}
+      {% endif %}
+      <div class="pesan-chat dari-saya">
+        <div class="gelembung-chat">{{ c.pesan }}</div>
+        <span class="waktu-chat">
+          {% if c.telegram %}<i class="ti ti-brand-telegram" aria-label="dari Telegram"></i>{% endif %}{{ c.jam }}
+        </span>
+      </div>
+      {{ gelembung_bot(c.balasan) }}
+    {% else %}
+      <div class="kosong" id="chat-kosong">
+        <span class="kosong-ikon" aria-hidden="true"><i class="ti ti-message-chatbot"></i></span>
+        <p><strong>Ceritain harimu, aku yang catat.</strong></p>
+        <p class="teks-pendukung">Tidur, minum, olahraga, stres, atau apa pun yang bikin kepikiran.
+          SKSehat bukan alat diagnosis medis.</p>
+      </div>
+    {% endfor %}
+  </div>
+
+  <div class="dok-chat">
+    <div class="saran-cepat" id="saran-cepat" aria-label="Saran pesan">
+      <button type="button" data-saran="Semalem aku tidur ">😴 Catat tidur</button>
+      <button type="button" data-saran="Minggu ini aku gimana?">📊 Minggu ini aku gimana?</button>
+      <button type="button" data-saran="Kapan aku paling stres minggu depan?">⛅ Prakiraan minggu depan</button>
+      <button type="button" data-saran="Kasih saran dong buat hari ini">💡 Kasih saran</button>
+      <button type="button" data-saran="Kalau tidur 8 jam stresku berapa?">🔮 Kalau tidur 8 jam?</button>
+    </div>
+    <form class="kotak-tulis" id="form-chat" data-url="{{ url_for('api.chat') }}">
+      <label class="sembunyi-visual" for="input-chat">Tulis pesan</label>
+      <textarea id="input-chat" name="pesan" rows="1" maxlength="1000" required
+                placeholder="Gimana harimu?" autocomplete="off"></textarea>
+      <button type="submit" class="tombol-utama tombol-kirim" id="tombol-kirim" aria-label="Kirim">
+        <i class="ti ti-arrow-up ikon" aria-hidden="true"></i>
+      </button>
+    </form>
+  </div>
 </div>
+{% endblock %}
 
-<form id="form-chat" data-url="{{ url_for('api.chat') }}">
-  <p>
-    <input type="text" id="input-chat" name="pesan" maxlength="1000" size="60"
-           placeholder="Gimana harimu?" autocomplete="off" required>
-    <button type="submit" id="tombol-kirim">Kirim</button>
-  </p>
-</form>
+{# Di halaman chat, catatan kaki dipindah ke keadaan kosong supaya kotak tulis tetap di bawah #}
+{% block catatan_kaki %}{% endblock %}
 
+{% block scripts %}
 <script src="{{ url_for('static', filename='js/chat.js') }}"></script>
 {% endblock %}

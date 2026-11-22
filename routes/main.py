@@ -4,7 +4,7 @@ Riwayat (catatan harian) dan Deadline sudah lengkap CRUD-nya.
 Halaman lain masih HTML polos dan diisi fiturnya di tahap berikutnya.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
@@ -107,7 +107,21 @@ def chat():
         .limit(50)
         .all()
     )
-    return render_template("chat.html", riwayat=list(reversed(riwayat)))
+    hari_ini = date.today()
+
+    def label_tanggal(t):
+        if t == hari_ini:
+            return "Hari ini"
+        if t == hari_ini - timedelta(days=1):
+            return "Kemarin"
+        return f"{NAMA_HARI[t.weekday()]}, {t.day} {layanan_insight.NAMA_BULAN[t.month - 1][:3]}"
+
+    pesan = [
+        {"pesan": c.pesan, "balasan": c.balasan, "jam": c.waktu.strftime("%H.%M"),
+         "telegram": c.sumber == "telegram", "tanggal": label_tanggal(c.waktu.date())}
+        for c in reversed(riwayat)
+    ]
+    return render_template("chat.html", riwayat=pesan)
 
 
 # ---------------------------------------------------------------------------
@@ -140,6 +154,45 @@ def validasi_jadwal_manual(form):
     return sesi, _ambil_semester(form)
 
 
+MENIT_PER_BARIS = 30  # satu baris grid jadwal = 30 menit
+
+
+def _susun_grid_minggu(daftar):
+    """Data tampilan grid mingguan: hari yang ditampilkan, rentang jam, dan posisi tiap blok kuliah."""
+    hari_tampil = list(range(5))  # Senin-Jumat selalu tampil, Sabtu hanya jika ada kuliah
+    if any(j.hari == 5 for j in daftar):
+        hari_tampil.append(5)
+
+    menit = lambda t: t.hour * 60 + t.minute  # noqa: E731
+    jam_awal = min([7] + [j.jam_mulai.hour for j in daftar])
+    jam_akhir = max([17] + [-(-menit(j.jam_selesai) // 60) for j in daftar])  # dibulatkan ke atas
+
+    # Warna konsisten per mata kuliah (4 warna bergantian)
+    urutan_matkul = list(dict.fromkeys(j.matkul for j in sorted(daftar, key=lambda j: (j.hari, j.jam_mulai))))
+    warna = {m: i % 4 for i, m in enumerate(urutan_matkul)}
+
+    hari = []
+    for h in hari_tampil:
+        sesi = sorted((j for j in daftar if j.hari == h), key=lambda j: j.jam_mulai)
+        blok = [{
+            "id": j.id, "matkul": j.matkul, "ruang": j.ruang, "warna": warna[j.matkul],
+            "mulai": j.jam_mulai.strftime("%H.%M"), "selesai": j.jam_selesai.strftime("%H.%M"),
+            "pagi": j.jam_mulai < layanan_jadwal.BATAS_KULIAH_PAGI,
+            # +2: baris 1 adalah kepala hari
+            "baris": (menit(j.jam_mulai) - jam_awal * 60) // MENIT_PER_BARIS + 2,
+            "rentang": max(1, -(-(menit(j.jam_selesai) - menit(j.jam_mulai)) // MENIT_PER_BARIS)),
+        } for j in sesi]
+        beban = layanan_jadwal.hitung_beban_dari_sesi(sesi)
+        hari.append({"indeks": h, "nama": NAMA_HARI[h], "blok": blok, "jam_kuliah": beban["jam_kuliah"]})
+
+    return {
+        "hari": hari,
+        "jam": list(range(jam_awal, jam_akhir)),
+        "jumlah_baris": (jam_akhir - jam_awal) * 60 // MENIT_PER_BARIS,
+        "baris_per_jam": 60 // MENIT_PER_BARIS,
+    }
+
+
 def _render_jadwal(form=None, status=200):
     # Halaman bisa menampilkan semester lain lewat ?semester=...; default semester aktif
     aktif = layanan_jadwal.semester_aktif()
@@ -147,17 +200,31 @@ def _render_jadwal(form=None, status=200):
     dipilih = request.args.get("semester", aktif)
     if dipilih not in semua_semester:
         dipilih = aktif
-    beban = layanan_jadwal.beban_kuliah_rentang(date.today(), 7) if aktif or semua_semester else []
+    daftar = layanan_jadwal.jadwal_semester(dipilih)
+    hari_ini = date.today()
+    deadline_dekat = (
+        Deadline.query.filter(Deadline.user_id == DEFAULT_USER_ID, Deadline.selesai.is_(False),
+                              Deadline.tanggal >= hari_ini)
+        .order_by(Deadline.tanggal)
+        .limit(4)
+        .all()
+    )
+    # Dialog impor dibuka lagi (di tab yang sama) jika kiriman form gagal validasi
+    aksi_gagal = request.form.get("aksi") if request.method == "POST" and status >= 400 else None
     return (
         render_template(
             "jadwal.html",
-            daftar=layanan_jadwal.jadwal_semester(dipilih),
+            daftar=daftar,
+            grid=_susun_grid_minggu(daftar),
+            hari_ini=hari_ini,
+            deadline_dekat=deadline_dekat,
             semester_dipilih=dipilih,
             semester_aktif=aktif,
             semua_semester=semua_semester,
-            beban=beban,
             form=form or {"semester": aktif or ""},
+            aksi_gagal=aksi_gagal,
             nama_hari=NAMA_HARI,
+            nama_bulan=layanan_insight.NAMA_BULAN,
         ),
         status,
     )
