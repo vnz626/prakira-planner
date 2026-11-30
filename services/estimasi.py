@@ -31,6 +31,7 @@ PATOKAN = {
 MIN_DATA_FAKTOR = 2
 FAKTOR_MIN, FAKTOR_MAKS = 0.7, 1.6
 ESTIMASI_MIN, ESTIMASI_MAKS = 0.5, 100.0
+BATAS_TOTAL_ESTIMASI = 3
 
 
 def angka(x):
@@ -114,10 +115,20 @@ def sisa_jam(estimasi_jam, progres, menit_terpakai):
         return round(max(0.0, estimasi_jam - terpakai), 2)
     if progres > 0:
         if terpakai > 0:
-            total = terpakai / (progres / 100)
+            total = min(terpakai / (progres / 100), estimasi_jam * BATAS_TOTAL_ESTIMASI)
             return round(max(0.0, total - terpakai), 2)
         return round(estimasi_jam * (100 - progres) / 100, 2)
     return round(max(0.0, estimasi_jam - terpakai), 2)
+
+
+def kena_batas_estimasi(estimasi_jam, progres, menit_terpakai):
+    """True jika perkiraan total kerja dari kecepatan nyata melampaui 3x estimasi awal."""
+    terpakai = menit_terpakai / 60
+    if terpakai <= 0 or not 0 < progres < 100:
+        return False
+    if progres == progres_otomatis(estimasi_jam, menit_terpakai):
+        return False
+    return (terpakai / (progres / 100)) > estimasi_jam * BATAS_TOTAL_ESTIMASI
 
 
 def menit_terpakai(deadline):

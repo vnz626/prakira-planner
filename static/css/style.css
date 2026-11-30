@@ -1379,3 +1379,65 @@ body.latar-polos { background: var(--latar); }
 .ringkas-jadwal dt { color: var(--teks-pendukung); }
 .ringkas-jadwal dd { margin: 0; overflow-wrap: anywhere; }
 .ringkas-jadwal .rj-nama { grid-column: 1 / -1; font-size: var(--ukuran-judul-kartu); font-weight: 700; }
+
+/* ---------- Dialog Catat sesi ---------- */
+.dialog-catat .sub-catat { margin: 2px 0 0; font-size: var(--ukuran-kecil); }
+.grup-catat { margin: 0 0 var(--jarak-1); }
+.label-catat { display: block; margin-bottom: 8px; font-size: var(--ukuran-kecil); font-weight: 600; max-width: none; }
+.pilihan-durasi { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-durasi { position: relative; display: inline-flex; width: auto; max-width: none; margin: 0; }
+.chip-durasi input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; margin: 0; }
+.chip-durasi span {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px;
+  border-radius: var(--radius-pil); border: 1.5px solid var(--garis-kuat); background: var(--kartu);
+  color: var(--teks); font-size: var(--ukuran-kecil); font-weight: 600; cursor: pointer;
+}
+.chip-durasi input:checked + span { border-color: var(--aksen); background: var(--aksen-lembut); color: var(--teks); }
+.chip-durasi input:focus-visible + span { box-shadow: var(--fokus); }
+.durasi-lainnya { display: flex; gap: 12px; margin-top: 10px; }
+.durasi-lainnya[hidden] { display: none; }
+.durasi-lainnya label { width: 110px; font-size: var(--ukuran-kecil); }
+.durasi-lainnya input { min-height: 44px; margin-top: 4px; }
+
+.baris-progres-catat { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 10px; }
+.wadah-geser-progres { position: relative; flex: 1 1 180px; display: flex; align-items: center; min-height: 44px; }
+.wadah-geser-progres input[type="range"] { width: 100%; max-width: none; margin: 0; accent-color: var(--dl, var(--aksen)); }
+.penanda-progres {
+  position: absolute; top: 50%; width: 3px; height: 18px; border-radius: 2px;
+  background: var(--teks-pendukung); transform: translate(-50%, -50%); pointer-events: none;
+}
+.kotak-angka-progres { display: inline-flex; align-items: center; gap: 6px; width: auto; max-width: none; margin: 0; font-weight: 600; }
+.kotak-angka-progres input { width: 72px; min-height: 44px; margin: 0; text-align: center; font-weight: 700; }
+.catat-sebelumnya { font-size: var(--ukuran-kecil); }
+.tombol-kecil { min-height: 44px; padding: 8px 14px; font-size: var(--ukuran-kecil); }
+
+.kotak-pratinjau {
+  margin-bottom: var(--jarak-1); padding: 12px 14px; border-radius: var(--radius-kecil);
+  background: var(--latar); font-size: var(--ukuran-kecil);
+}
+.kotak-pratinjau[hidden] { display: none; }
+.kotak-pratinjau p { margin: 0; }
+.kotak-pratinjau .peringatan-batas { margin-top: 6px; color: var(--hujan); font-weight: 600; }
+.kotak-pratinjau .peringatan-batas[hidden] { display: none; }
+
+.panel-selesai-100 {
+  margin-bottom: var(--jarak-1); padding: 12px 14px; border-radius: var(--radius-kecil);
+  background: var(--tenang-bg); font-size: var(--ukuran-kecil);
+}
+.panel-selesai-100[hidden] { display: none; }
+.panel-selesai-100 p { margin: 0 0 10px; color: var(--teks); font-weight: 600; }
+.panel-selesai-100 label { margin: 0; font-size: var(--ukuran-kecil); }
+.pengatur-jam-nyata { display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; }
+.pengatur-jam-nyata input { width: 110px; min-height: 44px; margin: 0; }
+
+.catat-kaki { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: var(--jarak-1); }
+.aksi-kanan { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.kalimat-hasil-sesi { font-weight: 600; margin: 0 0 10px; }
+.daftar-agenda li.selesai .ikon-selesai { color: var(--sukses); }
+
+@media (max-width: 767.98px) {
+  .dialog-catat .catat-kaki {
+    position: sticky; bottom: 0; z-index: 2; background: var(--kartu);
+    padding: 12px 0 calc(4px + env(safe-area-inset-bottom)); border-top: 1px solid var(--garis);
+  }
+}

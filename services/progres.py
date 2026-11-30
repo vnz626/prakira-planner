@@ -92,8 +92,8 @@ def cocokkan(sebutan, daftar):
 # Mencatat progres
 # ---------------------------------------------------------------------------
 
-def _sesi_baru_selesai(d, menit, sekarang):
-    """Sesi selesai yang berakhir sekarang, untuk pekerjaan di luar rencana."""
+def _sesi_baru(d, menit, sekarang):
+    """Sesi baru bertanggal hari ini untuk pekerjaan di luar rencana."""
     akhir = max(penjadwal.menit(sekarang.time()), 1)
     mulai = max(0, akhir - menit)
     s = SesiPersiapan(user_id=d.user_id, deadline_id=d.id, tanggal=sekarang.date(),
@@ -106,31 +106,37 @@ def _sesi_baru_selesai(d, menit, sekarang):
 def catat_progres(d, menit=None, persen=None, sesi_dicentang=(), sekarang=None):
     """Menambahkan waktu pengerjaan dan/atau menetapkan persen progres sebuah deadline.
 
-    Waktu ditaruh di sesi hari ini: sesi rencana ditandai selesai, atau menit sesi yang sudah
-    selesai ditambah, atau dibuat sesi selesai baru. `sesi_dicentang` berisi id sesi yang baru
-    dicentang pada check-in yang sama: menit dari cerita menggantikan waktunya (tidak dobel).
+    Memakai jalur `penjadwal.catat_sesi` supaya hasilnya sama dengan dialog Catat sesi.
     Belum commit dan belum menyusun ulang rencana.
     """
     sekarang = sekarang or waktu.sekarang()
+    persen_bersih = max(d.progres, int(persen)) if persen is not None else None
+    hari_ini = (SesiPersiapan.query.filter_by(deadline_id=d.id, tanggal=sekarang.date())
+                .order_by(SesiPersiapan.jam_mulai).all())
+    baru_dicentang = next((s for s in hari_ini if s.id in sesi_dicentang and s.status == "selesai"), None)
+    rencana = next((s for s in hari_ini if s.status == "rencana"), None)
+
     if menit:
-        hari_ini = (SesiPersiapan.query.filter_by(deadline_id=d.id, tanggal=sekarang.date())
-                    .order_by(SesiPersiapan.jam_mulai).all())
-        baru_dicentang = next((s for s in hari_ini if s.id in sesi_dicentang and s.status == "selesai"), None)
-        rencana = next((s for s in hari_ini if s.status == "rencana"), None)
-        selesai = next((s for s in hari_ini if s.status == "selesai"), None)
+        durasi = max(5, min(12 * 60, int(menit)))
         if baru_dicentang:
-            penjadwal.batalkan_selesai(baru_dicentang)
-            penjadwal.tandai_selesai(baru_dicentang, menit)
+            penjadwal.batalkan_catatan(baru_dicentang)
+            penjadwal.catat_sesi(baru_dicentang, durasi, persen=persen_bersih, sekarang=sekarang)
         elif rencana:
-            penjadwal.tandai_selesai(rencana, menit)
-        elif selesai:
-            selesai.persen_tambah = (selesai.persen_tambah or 0) + penjadwal.tambah_waktu(d, menit)
-            selesai.menit_realisasi = (selesai.menit_realisasi or 0) + menit
+            penjadwal.catat_sesi(rencana, durasi, persen=persen_bersih, sekarang=sekarang)
         else:
-            penjadwal.tandai_selesai(_sesi_baru_selesai(d, menit, sekarang), menit)
-        db.session.flush()
-    if persen is not None:
-        d.progres = persen
+            s = _sesi_baru(d, durasi, sekarang)
+            penjadwal.catat_sesi(s, durasi, persen=persen_bersih, sekarang=sekarang)
+    elif persen_bersih is not None:
+        if rencana:
+            penjadwal.catat_sesi(rencana, rencana.menit, persen=persen_bersih, sekarang=sekarang)
+        else:
+            d.progres = persen_bersih
+            if persen_bersih == 100:
+                d.selesai = True
+                for lain in SesiPersiapan.query.filter_by(deadline_id=d.id, status="rencana").all():
+                    db.session.delete(lain)
+                db.session.flush()
+                db.session.expire(d, ["sesi"])
     db.session.flush()
 
 

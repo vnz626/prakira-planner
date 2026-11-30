@@ -1,0 +1,74 @@
+{# Dialog "Catat sesi" — dipakai bersama oleh Beranda dan Rencana #}
+<dialog class="lembar dialog-catat" id="dialog-catat-sesi" aria-labelledby="judul-catat-sesi" data-url="{{ url_for('api.ubah_sesi', id=0) }}">
+  <div class="lembar-pegangan" aria-hidden="true"></div>
+  <div class="lembar-isi">
+    <div class="lembar-kepala">
+      <div>
+        <h2 class="judul-kartu" id="judul-catat-sesi">Catat sesi</h2>
+        <p class="teks-pendukung sub-catat" id="sub-catat-sesi"></p>
+      </div>
+      <button type="button" class="tombol-ikon" data-tutup-dialog aria-label="Tutup"><i class="ti ti-x ikon" aria-hidden="true"></i></button>
+    </div>
+
+    <p class="pesan pesan-error" id="error-catat-sesi" role="alert" hidden></p>
+
+    <form id="form-catat-sesi" novalidate>
+      <fieldset class="grup-catat">
+        <legend>Berapa lama kamu mengerjakannya?</legend>
+        <div class="pilihan-durasi" id="pilihan-durasi"></div>
+        <div class="durasi-lainnya" id="durasi-lainnya" hidden>
+          <label>Jam <input type="number" id="durasi-jam" min="0" max="12" step="1" value="1" inputmode="numeric"></label>
+          <label>Menit <input type="number" id="durasi-menit" min="0" max="55" step="5" value="0" inputmode="numeric"></label>
+        </div>
+      </fieldset>
+
+      <div class="grup-catat">
+        <label class="label-catat" for="geser-progres">Sudah berapa persen <span id="nama-dl-catat">tugas ini</span> secara keseluruhan?</label>
+        <div class="baris-progres-catat">
+          <div class="wadah-geser-progres">
+            <input type="range" id="geser-progres" min="0" max="100" step="5" value="0" aria-label="Progres keseluruhan, persen">
+            <span class="penanda-progres" id="penanda-progres" aria-hidden="true"></span>
+          </div>
+          <label class="kotak-angka-progres">
+            <input type="number" id="angka-progres" min="0" max="100" step="1" value="0" inputmode="numeric" aria-label="Progres keseluruhan, persen">
+            <span>%</span>
+          </label>
+          <span class="teks-pendukung catat-sebelumnya" id="teks-sebelumnya">(sebelumnya 0%)</span>
+        </div>
+        <button type="button" class="tombol-kecil" id="tombol-beres-100">Sudah beres 100%</button>
+      </div>
+
+      <div class="kotak-pratinjau" id="pratinjau-sisa-sesi" aria-live="polite">
+        <p id="teks-pratinjau-sisa"></p>
+        <p class="peringatan-batas" id="peringatan-batas-sesi" hidden></p>
+      </div>
+
+      <div class="panel-selesai-100" id="panel-selesai-100" hidden>
+        <p id="info-selesai-100"></p>
+        <label for="isian-total-jam">Total waktu mengerjakan tugas ini (opsional)
+          <span class="pengatur-jam-nyata">
+            <input type="number" id="isian-total-jam" min="0.5" max="200" step="0.5" inputmode="decimal" placeholder="contoh: 4,5">
+            <span>jam</span>
+          </span>
+        </label>
+      </div>
+
+      <div class="catat-kaki">
+        <button type="button" class="tombol-teks" id="tombol-tidak-sempat">Tidak sempat mengerjakan?</button>
+        <div class="aksi-kanan">
+          <button type="button" data-tutup-dialog>Batal</button>
+          <button type="submit" class="tombol-utama" id="tombol-simpan-sesi">Simpan</button>
+        </div>
+      </div>
+    </form>
+
+    <div id="panel-sudah-dicatat" hidden>
+      <p class="kalimat-hasil-sesi" id="ringkas-dicatat"></p>
+      <p class="teks-pendukung" id="pesan-tidak-bisa-batal" hidden>Batalkan dulu catatan sesi yang lebih baru.</p>
+      <div class="aksi-form">
+        <button type="button" class="tombol-bahaya" id="tombol-batalkan-catatan">Batalkan catatan</button>
+        <button type="button" data-tutup-dialog>Tutup</button>
+      </div>
+    </div>
+  </div>
+</dialog>

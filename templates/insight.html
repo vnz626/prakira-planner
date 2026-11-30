@@ -38,6 +38,9 @@
   <h2 class="judul-kartu" id="judul-kebiasaan">Kebiasaan persiapan</h2>
   {% if kebiasaan.persen is not none %}
     <p class="kalimat-insight">{{ kebiasaan.persen }}% sesi persiapan kamu selesaikan ({{ kebiasaan.selesai }} dari {{ kebiasaan.selesai + kebiasaan.terlewat }}).</p>
+    {% if kebiasaan.rata_nyata is not none %}
+      <p class="teks-pendukung">Rata-rata kamu mengerjakan {{ kebiasaan.rata_nyata }} menit dari {{ kebiasaan.rata_rencana }} menit yang direncanakan{% if kebiasaan.lebih_singkat %} ({{ kebiasaan.lebih_singkat }} sesi lebih singkat dari rencana){% endif %}.</p>
+    {% endif %}
   {% else %}
     <p class="teks-pendukung">Centang sesi persiapan di Beranda atau Rencana, nanti persentasenya muncul di sini.</p>
     <a class="tombol" href="{{ url_for('rencana.halaman') }}"><i class="ti ti-calendar-event ikon" aria-hidden="true"></i>Buka Rencana</a>

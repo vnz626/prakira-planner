@@ -86,24 +86,18 @@
     if (deret && prakiraanBaru) { prakiraan = prakiraanBaru; perbaruiDeret(); }
   }
 
-  // Centang sesi persiapan langsung tersimpan
+  // Centang sesi persiapan membuka dialog Catat sesi
   const pesanSesi = document.getElementById("pesan-sesi");
-  document.addEventListener("click", async (e) => {
+  document.addEventListener("click", (e) => {
     const tombol = e.target.closest("#agenda-hari-ini [data-centang]");
-    if (!tombol) return;
-    const sudah = tombol.getAttribute("aria-pressed") === "true";
-    const url = document.getElementById("agenda-hari-ini").dataset.urlSesi.replace(/\/0$/, "/" + tombol.dataset.centang);
-    tombol.disabled = true;
-    pesanSesi.hidden = false;
-    try {
-      const data = await kirim(url, { selesai: !sudah }, "PATCH");
-      pesanSesi.textContent = `${sudah ? "Centang dibatalkan." : "Sesi selesai."} Progres sekarang ${data.progres}%.`;
-      window.tampilkanToast(data.pemberitahuan);
+    if (!tombol || !tombol.dataset.sesi) return;
+    window.CatatSesi.buka(JSON.parse(tombol.dataset.sesi), async (data) => {
+      if (pesanSesi && data && data.pesan) {
+        pesanSesi.textContent = data.pesan;
+        pesanSesi.hidden = false;
+      }
       await segarkan(await (await fetch(document.getElementById("tautan-prakiraan").dataset.url)).json());
-    } catch (err) {
-      pesanSesi.textContent = pesanGagal(err);
-      tombol.disabled = false;
-    }
+    });
   });
 
   // ===================== Check-in =====================

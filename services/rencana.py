@@ -205,15 +205,56 @@ def lengkapi_saran(daftar_hari, jadwal, user_id=DEFAULT_USER_ID):
 
 def _sesi_tampil(s):
     d = s.deadline
+    selesai = s.status == "selesai"
+    waktu_teks = f"{jam_titik(s.jam_mulai)}–{jam_titik(s.jam_selesai)}"
+    if selesai:
+        menit_nyata = s.menit_realisasi or s.menit
+        progres_akhir = s.progres_sesudah if s.progres_sesudah is not None else d.progres
+        hasil_teks = "Beres · 100%" if s.menyelesaikan else f"{penjadwal.format_durasi(menit_nyata)} · {progres_akhir}%"
+        sub = hasil_teks
+        jam_teks = hasil_teks
+    else:
+        sub = f"{waktu_teks} · {angka(s.menit / 60)} jam"
+        jam_teks = waktu_teks
+
+    hari_ini = waktu.hari_ini()
+    berikut = [x for x in d.sesi if x.status == "rencana" and x.id != s.id and x.tanggal >= hari_ini]
+    terakhir = penjadwal.catatan_terakhir(d) if selesai else None
+    label = label_sesi(d)
+    data_sesi = {
+        "id": s.id,
+        "deadline_id": d.id,
+        "warna": warna(d.id),
+        "label": label,
+        "judul": d.judul,
+        "sub": sub,
+        "waktu_teks": f"{tgl_pendek(s.tanggal)} {waktu_teks}",
+        "tanggal": s.tanggal.isoformat(),
+        "jam": s.jam_mulai.strftime("%H:%M"),
+        "menit": s.menit,
+        "selesai": selesai,
+        "dikunci": s.dikunci,
+        "estimasi_jam": d.estimasi_jam,
+        "progres": d.progres,
+        "menit_terpakai": estimasi.menit_terpakai(d),
+        "menit_berikutnya": sum(x.menit for x in berikut),
+        "jumlah_berikutnya": len(berikut),
+        "menit_realisasi": s.menit_realisasi,
+        "progres_sebelum": s.progres_sebelum,
+        "progres_sesudah": s.progres_sesudah,
+        "menyelesaikan": bool(s.menyelesaikan),
+        "bisa_batal": terakhir is not None and terakhir.id == s.id,
+    }
     return {
-        "tipe": "sesi", "id": s.id, "deadline_id": d.id, "warna": warna(d.id), "label": label_sesi(d),
+        "tipe": "sesi", "id": s.id, "deadline_id": d.id, "warna": warna(d.id), "label": label,
         "judul_deadline": d.judul, "mulai": s.jam_mulai, "selesai_jam": s.jam_selesai,
-        "durasi": angka(s.menit / 60), "selesai": s.status == "selesai", "dikunci": s.dikunci,
+        "durasi": angka(s.menit / 60), "selesai": selesai, "dikunci": s.dikunci,
         "label_pendek": d.singkatan or beban.nama_pendek(d.judul, 18),
         "ikon": IKON_SESI.get(d.jenis, "ti-pencil"),
         "tanggal": s.tanggal.isoformat(),
-        "sub": f"{jam_titik(s.jam_mulai)}–{jam_titik(s.jam_selesai)} · {angka(s.menit / 60)} jam",
-        "jam_teks": f"{jam_titik(s.jam_mulai)}–{jam_titik(s.jam_selesai)}",
+        "sub": sub,
+        "jam_teks": jam_teks,
+        "data_sesi": data_sesi,
     }
 
 

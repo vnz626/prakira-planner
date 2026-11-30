@@ -133,8 +133,11 @@ class SesiPersiapan(db.Model):
     jam_selesai = db.Column(db.Time, nullable=False)
     status = db.Column(db.String(10), nullable=False, default="rencana")  # rencana/selesai/terlewat
     dikunci = db.Column(db.Boolean, nullable=False, default=False)  # tidak dipindah penjadwal
-    menit_realisasi = db.Column(db.Integer)  # diisi saat ditandai selesai
-    persen_tambah = db.Column(db.Integer)  # tambahan progres saat selesai, supaya bisa dibatalkan tepat
+    menit_realisasi = db.Column(db.Integer)  # diisi saat dicatat selesai
+    progres_sebelum = db.Column(db.Integer)  # progres deadline sebelum sesi dicatat
+    progres_sesudah = db.Column(db.Integer)  # progres deadline sesudah sesi dicatat
+    menyelesaikan = db.Column(db.Boolean, nullable=False, default=False, server_default="0")
+    dicatat_pada = db.Column(db.DateTime)  # waktu pencatatan (WIB)
 
     deadline = db.relationship("Deadline", back_populates="sesi")
 

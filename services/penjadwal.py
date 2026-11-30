@@ -24,7 +24,7 @@ import copy
 import logging
 import math
 import time as jam_dinding
-from datetime import time, timedelta
+from datetime import datetime, time, timedelta
 
 from models import DEFAULT_USER_ID, Deadline, Profil, SesiPersiapan, db
 from services import beban, estimasi, prediksi, waktu
@@ -476,38 +476,154 @@ class SesiError(ValueError):
     """Perubahan sesi tidak diizinkan; pesannya ditampilkan ke pengguna."""
 
 
-def tambah_waktu(d, menit_baru):
-    """Menghitung progres baru setelah `menit_baru` dikerjakan. Mengembalikan tambahan persen.
+def format_durasi(menit_durasi):
+    """Format durasi menit gaya Indonesia: 30 -> '30 mnt', 90 -> '1,5 jam', 75 -> '1 jam 15 mnt'."""
+    m = int(menit_durasi)
+    if m < 60:
+        return f"{m} mnt"
+    if m % 30 == 0:
+        return f"{estimasi.angka(m / 60)} jam"
+    jam_utuh, sisa_mnt = divmod(m, 60)
+    return f"{jam_utuh} jam {sisa_mnt} mnt"
 
-    Dipanggil sebelum menit itu dicatat pada sesi.
+
+def catatan_terakhir(deadline):
+    """Sesi 'selesai' terakhir yang dicatat pada deadline ini, atau None."""
+    selesai = [s for s in deadline.sesi if s.status == "selesai"]
+    if not selesai:
+        return None
+    return max(selesai, key=lambda s: (s.dicatat_pada or datetime.min, s.tanggal, s.jam_mulai, s.id))
+
+
+def catat_sesi(sesi, menit_durasi, persen=None, jam_nyata=None, sekarang=None):
+    """Mencatat hasil sebuah sesi persiapan.
+
+    menit_durasi : lama mengerjakan (5-720).
+    persen       : progres keseluruhan deadline setelah sesi ini (0-100). None = dihitung
+                   otomatis dari waktu. Tidak boleh lebih kecil dari progres sekarang.
+    jam_nyata    : opsional, hanya dipakai saat persen = 100 (0,5-200).
     """
-    terpakai = estimasi.menit_terpakai(d)
-    total = terpakai + estimasi.sisa_deadline(d) * 60
-    lama = d.progres
-    if total <= 0:
-        return 0
-    d.progres = min(100, max(lama, int((terpakai + menit_baru) / total * 100 + 0.5)))
-    return d.progres - lama
+    if sesi.status == "selesai":
+        raise SesiError("Sesi ini sudah dicatat. Batalkan dulu kalau mau mengubahnya.")
+    if isinstance(menit_durasi, bool) or not isinstance(menit_durasi, int) or not 5 <= menit_durasi <= 12 * 60:
+        raise SesiError("Lama pengerjaan harus antara 5 menit dan 12 jam.")
+
+    d = sesi.deadline
+    sebelum = d.progres
+
+    if persen is None:
+        persen_baru = max(sebelum, estimasi.progres_otomatis(d.estimasi_jam, estimasi.menit_terpakai(d) + menit_durasi))
+    else:
+        if isinstance(persen, bool) or not isinstance(persen, int) or not 0 <= persen <= 100:
+            raise SesiError("Progres harus berupa bilangan bulat antara 0 dan 100.")
+        if persen < sebelum:
+            raise SesiError(f"Progres tidak boleh lebih kecil dari progres sekarang ({sebelum}%).")
+        persen_baru = persen
+
+    jam_nyata_bersih = None
+    if jam_nyata is not None:
+        if persen_baru != 100:
+            raise SesiError("Total jam nyata hanya diisi saat progres 100%.")
+        if isinstance(jam_nyata, bool):
+            raise SesiError("Total jam nyata harus antara 0,5 dan 200 jam.")
+        try:
+            jam_nyata_float = float(jam_nyata)
+        except (TypeError, ValueError):
+            raise SesiError("Total jam nyata harus antara 0,5 dan 200 jam.")
+        if not 0.5 <= jam_nyata_float <= 200:
+            raise SesiError("Total jam nyata harus antara 0,5 dan 200 jam.")
+        jam_nyata_bersih = round(jam_nyata_float, 2)
+
+    sesi.progres_sebelum = sebelum
+    sesi.progres_sesudah = persen_baru
+    sesi.menit_realisasi = menit_durasi
+    sesi.dicatat_pada = sekarang or waktu.sekarang()
+    sesi.status = "selesai"
+    d.progres = persen_baru
+
+    sesi_dihapus = 0
+    deadline_selesai = persen_baru == 100
+    if deadline_selesai:
+        d.selesai = True
+        sesi.menyelesaikan = True
+        if jam_nyata_bersih is not None:
+            d.jam_nyata = jam_nyata_bersih
+        sisa_rencana = SesiPersiapan.query.filter(
+            SesiPersiapan.deadline_id == d.id,
+            SesiPersiapan.status == "rencana",
+            SesiPersiapan.id != sesi.id,
+        ).all()
+        for lain in sisa_rencana:
+            db.session.delete(lain)
+        sesi_dihapus = len(sisa_rencana)
+    else:
+        sesi.menyelesaikan = False
+
+    db.session.flush()
+    if sesi_dihapus:
+        db.session.expire(d, ["sesi"])
+
+    return {
+        "progres": d.progres,
+        "sisa_jam": estimasi.sisa_deadline(d),
+        "deadline_selesai": deadline_selesai,
+        "sesi_dihapus": sesi_dihapus,
+    }
+
+
+def tidak_sempat(sesi):
+    """Menandai sesi sebagai 'terlewat' tanpa mencatat menit atau progres."""
+    if sesi.status != "rencana":
+        raise SesiError("Hanya sesi yang belum selesai yang bisa ditandai tidak sempat.")
+    sesi.status = "terlewat"
+    sesi.dikunci = False
+    db.session.flush()
+
+
+def batalkan_catatan(sesi):
+    """Mengembalikan catatan sesi terakhir pada deadline itu."""
+    if sesi.status != "selesai":
+        raise SesiError("Sesi ini belum dicatat.")
+    d = sesi.deadline
+    terakhir = catatan_terakhir(d)
+    if terakhir is not None and terakhir.id != sesi.id:
+        raise SesiError("Batalkan dulu catatan sesi yang lebih baru.")
+
+    d.progres = sesi.progres_sebelum if sesi.progres_sebelum is not None else 0
+    if sesi.menyelesaikan:
+        d.selesai = False
+        d.jam_nyata = None
+    sesi.status = "rencana"
+    sesi.menit_realisasi = None
+    sesi.progres_sebelum = None
+    sesi.progres_sesudah = None
+    sesi.menyelesaikan = False
+    sesi.dicatat_pada = None
+    sesi.dikunci = True
+    db.session.flush()
+    return {
+        "progres": d.progres,
+        "sisa_jam": estimasi.sisa_deadline(d),
+        "deadline_selesai": d.selesai,
+        "sesi_dihapus": 0,
+    }
 
 
 def tandai_selesai(s, menit_realisasi=None):
+    """Pembungkus kompatibilitas: mencatat sesi dengan progres otomatis."""
     if s.status == "selesai":
         return
-    durasi = int(menit_realisasi or s.menit)
-    if not 1 <= durasi <= 12 * 60:
-        raise SesiError("Waktu realisasi harus antara 1 menit dan 12 jam.")
-    s.persen_tambah = tambah_waktu(s.deadline, durasi)
-    s.status = "selesai"
-    s.menit_realisasi = durasi
+    durasi = s.menit if menit_realisasi is None else menit_realisasi
+    if isinstance(durasi, bool) or not isinstance(durasi, int):
+        raise SesiError("Lama pengerjaan harus antara 5 menit dan 12 jam.")
+    return catat_sesi(s, durasi)
 
 
 def batalkan_selesai(s):
+    """Pembungkus kompatibilitas: membatalkan catatan sesi."""
     if s.status != "selesai":
         return
-    s.deadline.progres = max(0, s.deadline.progres - (s.persen_tambah or 0))
-    s.status = "rencana"
-    s.menit_realisasi = s.persen_tambah = None
-    s.dikunci = True  # tetap di tempatnya setelah centang dibatalkan
+    return batalkan_catatan(s)
 
 
 def pindahkan(s, tanggal, mulai, user_id=DEFAULT_USER_ID, hari_ini=None):

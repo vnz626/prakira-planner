@@ -317,10 +317,14 @@ def ringkas_pemicu(daftar, maks=MAKS_WARNA_PEMICU):
 
 
 def kebiasaan_persiapan(user_id=DEFAULT_USER_ID):
-    """Persentase sesi yang diselesaikan, serta perkiraan vs waktu nyata per jenis deadline."""
+    """Persentase sesi yang diselesaikan, rata-rata menit nyata, dan perkiraan vs waktu nyata."""
     sesi = SesiPersiapan.query.filter(SesiPersiapan.user_id == user_id,
                                       SesiPersiapan.status.in_(["selesai", "terlewat"])).all()
     selesai = sum(1 for s in sesi if s.status == "selesai")
+    tercatat = [s for s in sesi if s.status == "selesai" and s.menit_realisasi is not None]
+    lebih_singkat = sum(1 for s in tercatat if s.menit_realisasi < s.menit)
+    rata_nyata = round(sum(s.menit_realisasi for s in tercatat) / len(tercatat)) if tercatat else None
+    rata_rencana = round(sum(s.menit for s in tercatat) / len(tercatat)) if tercatat else None
     per_jenis = []
     for kunci, nama in estimasi.JENIS.items():
         # Hanya deadline selesai yang punya waktu tercatat
@@ -330,8 +334,15 @@ def kebiasaan_persiapan(user_id=DEFAULT_USER_ID):
             perkiraan = sum(e for _, e in data)
             per_jenis.append({"nama": nama, "jumlah": len(data), "estimasi": perkiraan,
                               "realisasi": realisasi, "rasio": realisasi / perkiraan})
-    return {"selesai": selesai, "terlewat": len(sesi) - selesai,
-            "persen": round(selesai / len(sesi) * 100) if sesi else None, "jenis": per_jenis}
+    return {
+        "selesai": selesai,
+        "terlewat": len(sesi) - selesai,
+        "persen": round(selesai / len(sesi) * 100) if sesi else None,
+        "lebih_singkat": lebih_singkat,
+        "rata_nyata": rata_nyata,
+        "rata_rencana": rata_rencana,
+        "jenis": per_jenis,
+    }
 
 
 def riwayat_checkin(user_id=DEFAULT_USER_ID):

@@ -25,8 +25,7 @@
   {% elif b.tipe == 'sesi' %}
     <button type="button" class="blok blok-sesi dl-{{ b.warna }} {{ b.kelas_tinggi }} {{ 'selesai' if b.selesai }}"
             style="top: {{ b.top }}px; height: {{ b.tinggi }}px" data-dl="{{ b.deadline_id }}" title="{{ b.label }}, {{ b.sub }}"
-            data-sesi='{{ {"id": b.id, "label": b.label, "judul": b.judul_deadline, "sub": b.sub, "tanggal": b.tanggal,
-                           "jam": b.mulai.strftime("%H:%M"), "selesai": b.selesai, "dikunci": b.dikunci}|tojson }}'
+            data-sesi='{{ b.data_sesi|tojson }}'
             aria-label="{{ b.label }}, {{ b.sub }}{{ ', selesai' if b.selesai }}{{ ', dikunci' if b.dikunci }}">
       {% set ikon %}<i class="ti {{ 'ti-check' if b.selesai else 'ti-lock' if b.dikunci else b.ikon }} ikon-blok" aria-hidden="true"></i>{% endset %}
       <strong class="judul-blok">{% if b.kelas_tinggi == 'mini' %}{{ ikon }}{% endif %}{{ b.label_pendek if b.kelas_tinggi else b.label }}</strong>
@@ -236,14 +235,12 @@
               </button>
             {% elif b.tipe == 'sesi' %}
               <div class="isi-hp sesi-hp dl-{{ b.warna }} {{ 'selesai' if b.selesai }}">
-                <button type="button" class="sesi-hp-teks"
-                        data-sesi='{{ {"id": b.id, "label": b.label, "judul": b.judul_deadline, "sub": b.sub, "tanggal": b.tanggal,
-                                       "jam": b.mulai.strftime("%H:%M"), "selesai": b.selesai, "dikunci": b.dikunci}|tojson }}'>
+                <button type="button" class="sesi-hp-teks" data-sesi='{{ b.data_sesi|tojson }}'>
                   <strong>{% if b.dikunci and not b.selesai %}<i class="ti ti-lock" aria-hidden="true"></i> {% endif %}{{ b.label }}</strong>
                   <span class="blok-sub">{{ b.sub }}</span>
                 </button>
-                <button type="button" class="tombol-bulat" data-centang="{{ b.id }}" aria-pressed="{{ 'true' if b.selesai else 'false' }}"
-                        aria-label="{{ 'Batalkan selesai' if b.selesai else 'Tandai selesai' }}: {{ b.label }}"><i class="ti ti-check" aria-hidden="true"></i></button>
+                <button type="button" class="tombol-bulat" data-centang="{{ b.id }}" data-sesi='{{ b.data_sesi|tojson }}' aria-pressed="{{ 'true' if b.selesai else 'false' }}"
+                        aria-label="{{ 'Lihat atau batalkan catatan' if b.selesai else 'Catat hasil sesi' }}: {{ b.label }}"><i class="ti ti-check" aria-hidden="true"></i></button>
               </div>
             {% else %}
               <div class="isi-hp tenggat-hp dl-{{ b.warna }}"><i class="ti ti-flag" aria-hidden="true"></i> {{ b.label }} · {{ b.sub }}</div>
@@ -267,6 +264,7 @@
 {% include "_dialog_deadline.html" %}
 {% include "_dialog_impor.html" %}
 {% include "_dialog_kelola.html" %}
+{% include "_dialog_catat_sesi.html" %}
 
 {# ---------------- Jam nyata saat deadline ditandai selesai ---------------- #}
 <dialog class="lembar" id="dialog-jam-nyata" aria-labelledby="judul-jam-nyata">
@@ -355,6 +353,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/catat_sesi.js') }}"></script>
 <script src="{{ url_for('static', filename='js/rencana.js') }}"></script>
 <script src="{{ url_for('static', filename='js/impor.js') }}"></script>
 {% endblock %}

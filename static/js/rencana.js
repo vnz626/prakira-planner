@@ -73,8 +73,7 @@
       if (!r.ok) throw new Error(data.error || "Perubahan gagal disimpan.");
       if (dialogSesi.open) dialogSesi.close();
       await muatUlang();
-      const progres = badan.selesai !== undefined ? `Progres sekarang ${data.progres}%.` : "";
-      window.tampilkanToast([pesanSukses, progres, data.pemberitahuan].filter(Boolean).join(" "));
+      window.tampilkanToast(data.pesan || pesanSukses);
     } catch (e) {
       const pesan = e instanceof TypeError ? "Gagal menghubungi server. Coba lagi ya." : e.message;
       if (dialogSesi.open) { errorSesi.textContent = pesan; errorSesi.hidden = false; }
@@ -88,27 +87,33 @@
 
   let sesiAktif = null;
   function bukaSesi(data) {
+    if (data.selesai) {
+      window.CatatSesi.buka(data, muatUlang);
+      return;
+    }
     sesiAktif = data;
     errorSesi.hidden = true;
     document.getElementById("judul-sesi").textContent = data.label;
     const tgl = new Date(data.tanggal + "T00:00:00")
       .toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
     document.getElementById("info-sesi").textContent =
-      `${tgl}, ${data.sub}. Untuk ${data.judul}.` + (data.selesai ? " Sudah selesai." : "");
-    document.getElementById("sesi-selesai").textContent = data.selesai ? "Batalkan selesai" : "Tandai selesai";
+      `${tgl}, ${data.sub}. Untuk ${data.judul}.`;
+    document.getElementById("sesi-selesai").textContent = "Catat sesi";
     const kunci = document.getElementById("sesi-kunci");
     kunci.textContent = data.dikunci ? "Buka kunci" : "Kunci di sini";
-    kunci.hidden = data.selesai;
+    kunci.hidden = false;
     const form = document.getElementById("form-pindah");
-    form.hidden = data.selesai;
+    form.hidden = false;
     form.elements.tanggal.value = data.tanggal;
     form.elements.jam_mulai.value = data.jam;
     dialogSesi.showModal();
   }
 
-  document.getElementById("sesi-selesai").addEventListener("click", () =>
-    ubahSesi(sesiAktif.id, { selesai: !sesiAktif.selesai },
-      sesiAktif.selesai ? "Centang dibatalkan." : "Sesi selesai."));
+  document.getElementById("sesi-selesai").addEventListener("click", () => {
+    const data = sesiAktif;
+    if (dialogSesi.open) dialogSesi.close();
+    if (data) window.CatatSesi.buka(data, muatUlang);
+  });
   document.getElementById("sesi-kunci").addEventListener("click", () =>
     ubahSesi(sesiAktif.id, { dikunci: !sesiAktif.dikunci },
       sesiAktif.dikunci ? "Kunci dibuka." : "Sesi dikunci."));
@@ -344,9 +349,7 @@
       keadaan.sorot = keadaan.sorot === el.dataset.sorot ? null : el.dataset.sorot;
       terapkan();
     } else if ((el = t("[data-centang]"))) {
-      const sudah = el.getAttribute("aria-pressed") === "true";
-      el.disabled = true;
-      ubahSesi(Number(el.dataset.centang), { selesai: !sudah }, sudah ? "Centang dibatalkan." : "Sesi selesai.");
+      window.CatatSesi.buka(JSON.parse(el.dataset.sesi), muatUlang);
     } else if (t("[data-deadline-baru]")) bukaDeadline(null, true);
     else if ((el = t("[data-deadline]"))) bukaDeadline(JSON.parse(el.dataset.deadline), false);
     else if ((el = t("[data-sesi]"))) bukaSesi(JSON.parse(el.dataset.sesi));

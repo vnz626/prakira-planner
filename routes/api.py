@@ -69,56 +69,114 @@ def saran_estimasi():
 def ubah_sesi(id):
     """Mengubah satu sesi persiapan.
 
-    Rencana disusun ulang setelah pemindahan. Setelah centang hanya kalau sisa kerja deadline itu
-    berubah >= 30 menit dari yang terjadwal, dan tidak pernah setelah mengunci/membuka kunci.
-
     Body (pilih yang perlu):
-      {"tanggal": "2026-12-05", "jam_mulai": "09:00"}  pindah (sekaligus mengunci)
-      {"dikunci": true|false}
-      {"selesai": true|false, "menit": 90}              tandai / batalkan selesai
+      {"catat": {"menit": 60, "persen": 70, "jam_nyata": null}}  catat hasil sesi
+      {"tidak_sempat": true}                                      tandai terlewat dan jadwalkan ulang
+      {"batalkan_catatan": true}                                  batalkan catatan terakhir
+      {"tanggal": "2026-12-05", "jam_mulai": "09:00"}             pindah (sekaligus mengunci)
+      {"dikunci": true|false}                                     kunci / buka kunci
     """
     sesi = SesiPersiapan.query.filter_by(id=id, user_id=DEFAULT_USER_ID).first()
     if sesi is None:
         return jsonify({"error": "Sesi tidak ditemukan. Muat ulang halaman."}), 404
     data = request.get_json(silent=True) or {}
-    aksi = None
-    sebelum = penjadwal.potret_selisih([sesi.deadline])
+    d = sesi.deadline
+    sebelum = penjadwal.potret_selisih([d])
+    sesi_dihapus = 0
+    dipindah = 0
+    pesan = ""
+
     try:
-        if "tanggal" in data or "jam_mulai" in data:
-            aksi = "pindah"
+        if "catat" in data:
+            isi = data["catat"]
+            if not isinstance(isi, dict):
+                raise penjadwal.SesiError("Format catatan sesi tidak valid.")
+            menit = isi.get("menit")
+            persen = isi.get("persen")
+            jam_nyata = isi.get("jam_nyata")
+            if jam_nyata == "":
+                jam_nyata = None
+            sebelum_sesi = [(s.id, s.menit) for s in d.sesi if s.status == "rencana" and s.id != sesi.id]
+            hasil = penjadwal.catat_sesi(sesi, menit, persen=persen, jam_nyata=jam_nyata)
+            sesi_dihapus = hasil["sesi_dihapus"]
+            db.session.commit()
+            if hasil["deadline_selesai"]:
+                pesan = (f"{d.judul} selesai. {sesi_dihapus} sesi berikutnya dihapus."
+                         if sesi_dihapus else f"{d.judul} selesai.")
+            else:
+                dipindah = penjadwal.susun_ulang_jika_perlu(sebelum)
+                sesudah_sesi = [
+                    (s.id, s.menit)
+                    for s in SesiPersiapan.query.filter_by(deadline_id=d.id, status="rencana").all()
+                ]
+                pesan = f"Dicatat: {penjadwal.format_durasi(menit)}, {d.judul} sekarang {hasil['progres']}%."
+                if sesudah_sesi != sebelum_sesi:
+                    total_lama = sum(m for _, m in sebelum_sesi)
+                    total_baru = sum(m for _, m in sesudah_sesi)
+                    if total_baru < total_lama:
+                        pesan += " Sesi berikutnya dirapikan."
+                    elif total_baru > total_lama:
+                        pesan += " Sesi berikutnya ditambah."
+                elif dipindah:
+                    pesan += f" {penjadwal.pesan_dipindah(dipindah)}"
+        elif data.get("tidak_sempat") is True:
+            lama_kunci = {(s.tanggal, s.jam_mulai, s.jam_selesai)
+                          for s in d.sesi if s.status == "rencana" and s.id != sesi.id}
+            penjadwal.tidak_sempat(sesi)
+            db.session.commit()
+            dipindah = penjadwal.susun_rencana()["dipindah"]
+            pengganti = [
+                s for s in SesiPersiapan.query.filter_by(deadline_id=d.id, status="rencana")
+                .order_by(SesiPersiapan.tanggal, SesiPersiapan.jam_mulai).all()
+                if (s.tanggal, s.jam_mulai, s.jam_selesai) not in lama_kunci
+            ]
+            if len(pengganti) == 1:
+                s_baru = pengganti[0]
+                pesan = (f"Sesi dicatat tidak sempat. Waktunya dipindah ke "
+                         f"{layanan_jadwal.NAMA_HARI[s_baru.tanggal.weekday()]} {rencana.jam_titik(s_baru.jam_mulai)}.")
+            else:
+                pesan = "Sesi dicatat tidak sempat. Waktunya dijadwalkan ulang."
+        elif data.get("batalkan_catatan") is True:
+            hasil = penjadwal.batalkan_catatan(sesi)
+            db.session.commit()
+            dipindah = penjadwal.susun_ulang_jika_perlu(sebelum)
+            pesan = f"Catatan dibatalkan. Progres {d.judul} kembali ke {hasil['progres']}%."
+            if dipindah:
+                pesan += f" {penjadwal.pesan_dipindah(dipindah)}"
+        elif "tanggal" in data or "jam_mulai" in data:
             try:
                 tanggal = datetime.strptime(str(data.get("tanggal")), "%Y-%m-%d").date()
                 mulai = datetime.strptime(str(data.get("jam_mulai")), "%H:%M").time()
             except ValueError:
                 raise penjadwal.SesiError("Tanggal atau jam tidak valid.")
             penjadwal.pindahkan(sesi, tanggal, mulai)
-        elif "selesai" in data:
-            aksi = "centang"
-            if data["selesai"]:
-                menit = data.get("menit")
-                if menit is not None and not isinstance(menit, int):
-                    raise penjadwal.SesiError("Waktu realisasi harus berupa angka menit.")
-                penjadwal.tandai_selesai(sesi, menit)
-            else:
-                penjadwal.batalkan_selesai(sesi)
+            db.session.commit()
+            dipindah = penjadwal.susun_rencana()["dipindah"]
+            pesan = "Sesi dipindah dan dikunci."
+            if dipindah:
+                pesan += f" {penjadwal.pesan_dipindah(dipindah)}"
         elif "dikunci" in data:
             if sesi.status != "rencana":
                 raise penjadwal.SesiError("Hanya sesi yang belum selesai yang bisa dikunci.")
             sesi.dikunci = bool(data["dikunci"])
+            db.session.commit()
+            pesan = "Sesi dikunci." if sesi.dikunci else "Kunci dibuka."
         else:
             return jsonify({"error": "Tidak ada yang diubah."}), 400
     except penjadwal.SesiError as e:
         db.session.rollback()
         return jsonify({"error": str(e)}), 400
-    db.session.commit()
-    progres_baru = sesi.deadline.progres
-    dipindah = 0
-    if aksi == "pindah":
-        dipindah = penjadwal.susun_rencana()["dipindah"]
-    elif aksi == "centang":
-        dipindah = penjadwal.susun_ulang_jika_perlu(sebelum)
-    return jsonify({"ok": True, "progres": progres_baru, "dipindah": dipindah,
-                    "pemberitahuan": penjadwal.pesan_dipindah(dipindah)})
+
+    return jsonify({
+        "ok": True,
+        "progres": d.progres,
+        "sisa_jam": estimasi.sisa_deadline(d),
+        "deadline_selesai": d.selesai,
+        "sesi_dihapus": sesi_dihapus,
+        "dipindah": dipindah,
+        "pesan": pesan,
+        "pemberitahuan": penjadwal.pesan_dipindah(dipindah),
+    })
 
 
 @api_bp.route("/prakiraan")

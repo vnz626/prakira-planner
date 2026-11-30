@@ -15,8 +15,8 @@
       <span>{{ b.sub }}{% if b.tipe == 'kuliah' and b.agenda %} · {{ b.agenda.kata }}: {{ b.agenda.judul }}{% endif %}</span>
     </span>
     {% if b.tipe == 'sesi' %}
-      <button type="button" class="tombol-bulat" data-centang="{{ b.id }}" aria-pressed="{{ 'true' if b.selesai else 'false' }}"
-              aria-label="{{ 'Batalkan selesai' if b.selesai else 'Tandai selesai' }}: {{ b.label }}"><i class="ti ti-check" aria-hidden="true"></i></button>
+      <button type="button" class="tombol-bulat" data-centang="{{ b.id }}" data-sesi='{{ b.data_sesi|tojson }}' aria-pressed="{{ 'true' if b.selesai else 'false' }}"
+              aria-label="{{ 'Lihat atau batalkan catatan' if b.selesai else 'Catat hasil sesi' }}: {{ b.label }}"><i class="ti ti-check" aria-hidden="true"></i></button>
     {% endif %}
   </li>
 {% endmacro %}
@@ -158,8 +158,10 @@
     </form>
   </div>
 </dialog>
+{% include "_dialog_catat_sesi.html" %}
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/catat_sesi.js') }}"></script>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 {% endblock %}

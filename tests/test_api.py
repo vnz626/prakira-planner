@@ -49,14 +49,14 @@ def test_pindah_ke_slot_kosong_mengunci_sesi(client, db, sesi):
 def test_centang_tidak_menyusun_ulang(client, sesi, monkeypatch):
     dipanggil = []
     monkeypatch.setattr(penjadwal, "susun_rencana", lambda *a, **k: dipanggil.append(1))
-    r = client.patch(f"/api/sesi/{sesi.id}", json={"selesai": True})
+    r = client.patch(f"/api/sesi/{sesi.id}", json={"catat": {"menit": 120, "persen": None}})
     assert r.status_code == 200
     assert r.get_json()["progres"] == 100
     assert not dipanggil
 
 
 def test_sesi_tidak_ditemukan(client, app):
-    assert client.patch("/api/sesi/9999", json={"selesai": True}).status_code == 404
+    assert client.patch("/api/sesi/9999", json={"catat": {"menit": 60, "persen": None}}).status_code == 404
 
 
 @pytest.mark.parametrize("badan", [
