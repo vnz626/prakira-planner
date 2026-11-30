@@ -1,15 +1,15 @@
-"""Route halaman utama: dashboard, chat, riwayat, jadwal, deadline, insight, wrapped.
+"""Route halaman Prakira: Beranda, Rencana (jadwal + deadline), Insight, riwayat check-in.
 
-Riwayat (catatan harian) dan Deadline sudah lengkap CRUD-nya.
-Halaman lain masih HTML polos dan diisi fiturnya di tahap berikutnya.
+Catatan: di tahap Rencana, halaman jadwal dan deadline digabung ke /rencana dan
+file ini dipecah menjadi blueprint per fitur.
 """
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, redirect, render_template, request, url_for
 
-from models import DEFAULT_USER_ID, CatatanHarian, ChatHistory, Deadline, JadwalKuliah, Profil, Wrapped, db
-from services import clustering, prediksi
+from models import DEFAULT_USER_ID, CatatanHarian, Deadline, JadwalKuliah, Profil, db
+from services import beban
 from services import insight as layanan_insight  # nama 'insight' dipakai fungsi halaman /insight
 from services import jadwal as layanan_jadwal
 from services.jadwal import NAMA_HARI
@@ -60,7 +60,6 @@ def validasi_catatan(form):
     return {
         "tanggal": ambil_tanggal(form, "tanggal", "Tanggal"),
         "tidur": ambil_angka(form, "tidur", "Tidur", 0, 24),
-        "air": ambil_angka(form, "air", "Air", 0, 30, bulat=True, default=0),
         "olahraga": ambil_angka(form, "olahraga", "Olahraga", 0, 600, bulat=True, default=0),
         "stres": ambil_angka(form, "stres", "Stres", 1, 10, bulat=True),
     }
@@ -86,42 +85,15 @@ def validasi_deadline(form):
 @main_bp.route("/")
 def dashboard():
     # Beranda: prakiraan 7 hari, check-in, ringkasan hari ini, satu grafik tren.
-    # Pola hari dan simulator regresi ada di halaman Insight.
-    prakiraan = prediksi.prakiraan_7_hari()
+    prakiraan = beban.prakiraan_beban()
     profil = db.session.get(Profil, DEFAULT_USER_ID)
     return render_template(
         "dashboard.html",
         nama=profil.nama if profil else "Mahasiswa",
         data=layanan_insight.data_dashboard(7),
         prakiraan=prakiraan,
-        peringatan=prediksi.peringatan_dini(prakiraan=prakiraan) if prakiraan.get("cukup") else [],
+        peringatan=beban.peringatan_dini(prakiraan),
     )
-
-
-@main_bp.route("/chat")
-def chat():
-    # 50 pesan terakhir (web dan Telegram), ditampilkan dari yang terlama
-    riwayat = (
-        ChatHistory.query.filter_by(user_id=DEFAULT_USER_ID)
-        .order_by(ChatHistory.waktu.desc(), ChatHistory.id.desc())
-        .limit(50)
-        .all()
-    )
-    hari_ini = date.today()
-
-    def label_tanggal(t):
-        if t == hari_ini:
-            return "Hari ini"
-        if t == hari_ini - timedelta(days=1):
-            return "Kemarin"
-        return f"{NAMA_HARI[t.weekday()]}, {t.day} {layanan_insight.NAMA_BULAN[t.month - 1][:3]}"
-
-    pesan = [
-        {"pesan": c.pesan, "balasan": c.balasan, "jam": c.waktu.strftime("%H.%M"),
-         "telegram": c.sumber == "telegram", "tanggal": label_tanggal(c.waktu.date())}
-        for c in reversed(riwayat)
-    ]
-    return render_template("chat.html", riwayat=pesan)
 
 
 # ---------------------------------------------------------------------------
@@ -182,8 +154,8 @@ def _susun_grid_minggu(daftar):
             "baris": (menit(j.jam_mulai) - jam_awal * 60) // MENIT_PER_BARIS + 2,
             "rentang": max(1, -(-(menit(j.jam_selesai) - menit(j.jam_mulai)) // MENIT_PER_BARIS)),
         } for j in sesi]
-        beban = layanan_jadwal.hitung_beban_dari_sesi(sesi)
-        hari.append({"indeks": h, "nama": NAMA_HARI[h], "blok": blok, "jam_kuliah": beban["jam_kuliah"]})
+        ringkas = layanan_jadwal.hitung_beban_dari_sesi(sesi)
+        hari.append({"indeks": h, "nama": NAMA_HARI[h], "blok": blok, "jam_kuliah": ringkas["jam_kuliah"]})
 
     return {
         "hari": hari,
@@ -230,8 +202,15 @@ def _render_jadwal(form=None, status=200):
     )
 
 
-@main_bp.route("/jadwal", methods=["GET", "POST"])
+@main_bp.route("/jadwal")
+def jadwal_lama():
+    """Alamat lama, dialihkan ke halaman Rencana."""
+    return redirect(url_for("main.jadwal", **request.args))
+
+
+@main_bp.route("/rencana", methods=["GET", "POST"])
 def jadwal():
+    # Sementara Rencana berisi halaman jadwal lama; digabung dengan deadline di tahap Rencana
     if request.method == "GET":
         return _render_jadwal()
 
@@ -344,46 +323,10 @@ def jadwal_hapus(id):
 
 @main_bp.route("/insight")
 def insight():
-    # Kartu rekap hanya menampilkan Wrapped yang sudah ada (tidak memanggil LLM di sini)
-    wrapped_terbaru = (
-        Wrapped.query.filter_by(user_id=DEFAULT_USER_ID).order_by(Wrapped.minggu_mulai.desc()).first()
-    )
     return render_template(
         "insight.html",
         pemicu=layanan_insight.statistik_pemicu(),
         sweet=layanan_insight.sweet_spot(),
-        cluster=clustering.analisis_cluster(dengan_evaluasi=False),
-        regresi=prediksi.analisis_regresi(),  # simulator what-if (dipindah dari Beranda)
-        wrapped=layanan_insight.wrapped_ke_dict(wrapped_terbaru) if wrapped_terbaru else None,
-    )
-
-
-@main_bp.route("/wrapped")
-def wrapped():
-    # Wrapped minggu lalu dibuat otomatis jika belum ada (bot juga membuatnya tiap Minggu malam)
-    terbaru = layanan_insight.wrapped_minggu_lalu()
-    arsip = (
-        Wrapped.query.filter_by(user_id=DEFAULT_USER_ID)
-        .order_by(Wrapped.minggu_mulai.desc())
-        .all()
-    )
-    dipilih = request.args.get("minggu")
-    if dipilih:
-        terpilih = next((w for w in arsip if w.minggu_mulai.isoformat() == dipilih), None)
-        if terpilih is None:
-            abort(404)
-        terbaru = terpilih
-    data = layanan_insight.wrapped_ke_dict(terbaru) if terbaru else None
-    # "Cuaca" minggu itu dari rata-rata stres, untuk ikon di kartu Wrapped
-    cuaca = None
-    if data and data["statistik"].get("rata_stres") is not None:
-        cuaca = prediksi.kategori_cuaca(data["statistik"]["rata_stres"])
-    return render_template(
-        "wrapped.html",
-        wrapped=data,
-        cuaca=cuaca,
-        arsip=arsip,
-        nama_bulan=layanan_insight.NAMA_BULAN,
     )
 
 
@@ -453,7 +396,6 @@ def riwayat_edit(id):
     form = {
         "tanggal": catatan.tanggal.isoformat(),
         "tidur": "" if catatan.tidur is None else catatan.tidur,
-        "air": catatan.air,
         "olahraga": catatan.olahraga,
         "stres": "" if catatan.stres is None else catatan.stres,
     }

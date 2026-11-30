@@ -3,24 +3,21 @@
 - Rekomendasi harian berbasis aturan + jadwal besok
 - Data dashboard (/api/data)
 - Pemicu stres pribadi
-- Sweet Spot personal (regresi kuadrat)
-- SKSehat Wrapped mingguan (statistik + narasi LLM, disimpan di tabel wrapped)
+- Sweet Spot tidur personal (regresi kuadrat)
 """
 
-import json
 import logging
 from datetime import date, datetime, timedelta
 
 import numpy as np
 from sklearn.linear_model import LinearRegression
 
-from models import DEFAULT_USER_ID, CatatanHarian, Wrapped, db
+from models import DEFAULT_USER_ID, CatatanHarian
 from services import jadwal as layanan_jadwal
 
 log = logging.getLogger(__name__)
 
 MAKS_SARAN = 3
-TARGET_AIR = 8  # gelas
 TARGET_OLAHRAGA = 30  # menit
 DURASI_TIDUR_IDEAL = timedelta(hours=7, minutes=30)
 PERSIAPAN_PAGI = timedelta(hours=1)  # bangun 1 jam sebelum kuliah pertama
@@ -61,7 +58,7 @@ def buat_rekomendasi(catatan_hari_ini, jam_kuliah_besok=None):
         return saran[:MAKS_SARAN]
 
     c = catatan_hari_ini
-    # Urutan prioritas: stres tinggi, tidur, jadwal besok, air, olahraga
+    # Urutan prioritas: stres tinggi, tidur, jadwal besok, olahraga
     if c.stres is not None and c.stres >= 7:
         saran.append("Stresmu tinggi. Ambil jeda, tarik napas, atau cerita ke teman.")
     if c.tidur is not None and c.tidur < 7:
@@ -70,9 +67,6 @@ def buat_rekomendasi(catatan_hari_ini, jam_kuliah_besok=None):
         saran.append("Tidurmu sudah lebih dari cukup, coba bangun lebih pagi.")
     if besok:
         saran.append(besok)
-    air = c.air or 0
-    if air < TARGET_AIR:
-        saran.append(f"Kurang {TARGET_AIR - air} gelas lagi untuk target hari ini.")
     if (c.olahraga or 0) < TARGET_OLAHRAGA:
         saran.append("Coba jalan kaki 15-30 menit hari ini.")
 
@@ -100,8 +94,6 @@ def status_kebiasaan(kolom, nilai):
         return None
     if kolom == "tidur":
         return "hijau" if 7 <= nilai <= 9 else "kuning" if 6 <= nilai <= 10 else "merah"
-    if kolom == "air":
-        return "hijau" if nilai >= TARGET_AIR else "kuning" if nilai >= 5 else "merah"
     if kolom == "olahraga":
         return "hijau" if nilai >= TARGET_OLAHRAGA else "kuning" if nilai >= 15 else "merah"
     if kolom == "stres":
@@ -111,7 +103,6 @@ def status_kebiasaan(kolom, nilai):
 
 KATA_STATUS = {
     "tidur": {"hijau": "pas", "kuning": "hampir pas", "merah": "perlu dibenahi"},
-    "air": {"hijau": "target tercapai", "kuning": "sedikit lagi", "merah": "masih kurang"},
     "olahraga": {"hijau": "cukup aktif", "kuning": "sedikit lagi", "merah": "masih kurang"},
     "stres": {"hijau": "tenang", "kuning": "sedang", "merah": "tinggi"},
 }
@@ -136,17 +127,15 @@ def data_dashboard(jumlah_hari=7, user_id=DEFAULT_USER_ID):
     # Tren: satu titik per tanggal; hari tanpa catatan bernilai null supaya garis grafik terputus
     tanggal = [mulai + timedelta(days=i) for i in range(jumlah_hari)]
     tren = {"tanggal": [t.isoformat() for t in tanggal]}
-    for kolom in ("tidur", "air", "olahraga", "stres"):
+    for kolom in ("tidur", "olahraga", "stres"):
         tren[kolom] = [getattr(catatan[t], kolom) if t in catatan else None for t in tanggal]
 
     c = catatan.get(hari_ini)
     kartu = {}
-    for kolom in ("tidur", "air", "olahraga", "stres"):
+    for kolom in ("tidur", "olahraga", "stres"):
         nilai = getattr(c, kolom) if c else None
-        # Air & olahraga bernilai 0 di catatan baru; tanpa catatan dianggap belum dicatat
         status = status_kebiasaan(kolom, nilai)
         kartu[kolom] = {"nilai": nilai, "status": status, "kata": kata_status(kolom, status)}
-    kartu["air"]["target"] = TARGET_AIR
 
     # Rata-rata stres per hari dalam seminggu dihitung dari SEMUA catatan (bukan hanya rentang ini)
     per_hari = {i: [] for i in range(7)}
@@ -278,7 +267,7 @@ def _kurva_kuadrat(x, y, kolom):
 
 
 def sweet_spot(user_id=DEFAULT_USER_ID):
-    """Jumlah tidur dan olahraga dengan prediksi stres terendah untuk user ini."""
+    """Jumlah jam tidur dengan prediksi stres terendah untuk user ini (khusus tidur)."""
     baris = CatatanHarian.query.filter(
         CatatanHarian.user_id == user_id, CatatanHarian.tidur.isnot(None), CatatanHarian.stres.isnot(None)
     ).all()
@@ -287,186 +276,12 @@ def sweet_spot(user_id=DEFAULT_USER_ID):
                 "pesan": f"Data belum cukup: Sweet Spot butuh minimal {MIN_HARI_SWEET_SPOT} hari catatan."}
 
     stres = np.array([c.stres for c in baris], dtype=float)
-    hasil = {"cukup": True, "jumlah_data": len(baris)}
-    for kolom in ("tidur", "olahraga"):
-        x = np.array([getattr(c, kolom) or 0 for c in baris], dtype=float)
-        hasil[kolom] = _kurva_kuadrat(x, stres, kolom)
-        hasil[kolom]["titik"] = [{"x": float(a), "y": int(b)} for a, b in zip(x, stres)]
-
-    t, o = hasil["tidur"], hasil["olahraga"]
-    if t["ada"] and o["ada"]:
-        hasil["insight"] = (f"Stresmu paling rendah saat tidur {_angka(t['optimum_bulat'])} jam "
-                            f"dan olahraga sekitar {_angka(o['optimum_bulat'])} menit.")
-    elif t["ada"]:
-        hasil["insight"] = (f"Stresmu paling rendah saat tidur {_angka(t['optimum_bulat'])} jam. "
-                            f"Untuk olahraga, pola belum terlihat, lanjutkan mencatat.")
-    elif o["ada"]:
-        hasil["insight"] = (f"Stresmu paling rendah saat olahraga sekitar {_angka(o['optimum_bulat'])} menit. "
-                            f"Untuk tidur, pola belum terlihat, lanjutkan mencatat.")
+    x = np.array([c.tidur for c in baris], dtype=float)
+    tidur = _kurva_kuadrat(x, stres, "tidur")
+    tidur["titik"] = [{"x": float(a), "y": int(b)} for a, b in zip(x, stres)]
+    hasil = {"cukup": True, "jumlah_data": len(baris), "tidur": tidur}
+    if tidur["ada"]:
+        hasil["insight"] = f"Stresmu paling rendah saat tidur sekitar {_angka(tidur['optimum_bulat'])} jam."
     else:
-        hasil["insight"] = "Pola belum terlihat, lanjutkan mencatat."
+        hasil["insight"] = "Pola tidurmu belum terlihat, lanjutkan check-in."
     return hasil
-
-
-# ---------------------------------------------------------------------------
-# SKSehat Wrapped mingguan
-# ---------------------------------------------------------------------------
-
-def senin_dari(tanggal):
-    return tanggal - timedelta(days=tanggal.weekday())
-
-
-def _rata(baris, kolom):
-    nilai = [getattr(c, kolom) for c in baris if getattr(c, kolom) is not None]
-    return round(sum(nilai) / len(nilai), 1) if nilai else None
-
-
-def statistik_mingguan(minggu_mulai, user_id=DEFAULT_USER_ID):
-    """Statistik Senin-Minggu untuk Wrapped. None jika minggu itu tidak ada catatan."""
-    from services import clustering
-
-    akhir = minggu_mulai + timedelta(days=6)
-    catatan = CatatanHarian.query.filter(
-        CatatanHarian.user_id == user_id, CatatanHarian.tanggal >= minggu_mulai, CatatanHarian.tanggal <= akhir
-    ).order_by(CatatanHarian.tanggal).all()
-    if not catatan:
-        return None
-
-    dengan_stres = [c for c in catatan if c.stres is not None]
-    tenang = min(dengan_stres, key=lambda c: (c.stres, c.tanggal)) if dengan_stres else None
-    berat = max(dengan_stres, key=lambda c: (c.stres, -c.tanggal.toordinal())) if dengan_stres else None
-
-    hitung = {}
-    for c in catatan:
-        for p in _daftar_pemicu(c.pemicu):
-            hitung[p] = hitung.get(p, 0) + 1
-    pemicu_terbesar = max(sorted(hitung), key=hitung.get) if hitung else None
-
-    lalu = CatatanHarian.query.filter(
-        CatatanHarian.user_id == user_id,
-        CatatanHarian.tanggal >= minggu_mulai - timedelta(days=7),
-        CatatanHarian.tanggal < minggu_mulai,
-    ).all()
-    rata_stres, rata_stres_lalu = _rata(catatan, "stres"), _rata(lalu, "stres")
-
-    # Pola hari (cluster) yang paling sering muncul di minggu ini
-    cluster = clustering.analisis_cluster(user_id, dengan_evaluasi=False)
-    label_minggu = {}
-    if cluster.get("cukup"):
-        for t in cluster["titik"]:
-            if minggu_mulai.isoformat() <= t["tanggal"] <= akhir.isoformat():
-                label_minggu[t["label"]] = label_minggu.get(t["label"], 0) + 1
-
-    def info_hari(c):
-        return {"hari": NAMA_HARI[c.tanggal.weekday()], "tanggal": c.tanggal.isoformat(), "stres": c.stres}
-
-    return {
-        "minggu_mulai": minggu_mulai.isoformat(),
-        "minggu_akhir": akhir.isoformat(),
-        "hari_tercatat": len(catatan),
-        "total_tidur_jam": round(sum(c.tidur for c in catatan if c.tidur is not None), 1),
-        "rata_tidur_jam": _rata(catatan, "tidur"),
-        "rata_air_gelas": _rata(catatan, "air"),
-        "total_olahraga_menit": int(sum(c.olahraga or 0 for c in catatan)),
-        "rata_stres": rata_stres,
-        "rata_stres_minggu_lalu": rata_stres_lalu,
-        "perubahan_stres": (round(rata_stres - rata_stres_lalu, 1)
-                            if rata_stres is not None and rata_stres_lalu is not None else None),
-        "hari_paling_tenang": info_hari(tenang) if tenang else None,
-        "hari_paling_berat": info_hari(berat) if berat else None,
-        "pemicu_terbesar": pemicu_terbesar,
-        "pola_terbanyak": max(sorted(label_minggu), key=label_minggu.get) if label_minggu else None,
-    }
-
-
-def narasi_cadangan(s):
-    """Narasi template jika LLM tidak tersedia."""
-    kalimat = [f"Minggu ini kamu tidur total {_angka(s['total_tidur_jam'])} jam dan mencatat "
-               f"{s['hari_tercatat']} hari."]
-    if s["hari_paling_tenang"] and s["hari_paling_berat"]:
-        kalimat.append(f"Hari paling tenangmu {s['hari_paling_tenang']['hari']}, "
-                       f"dan hari terberatmu {s['hari_paling_berat']['hari']}.")
-    if s["pemicu_terbesar"]:
-        kalimat.append(f"Pemicu terbesarmu minggu ini {s['pemicu_terbesar']}.")
-    if s["perubahan_stres"] is not None:
-        if s["perubahan_stres"] < 0:
-            kalimat.append(f"Kabar baik: stresmu turun {_angka(-s['perubahan_stres'])} dari minggu lalu!")
-        elif s["perubahan_stres"] > 0:
-            kalimat.append(f"Stresmu naik {_angka(s['perubahan_stres'])} dari minggu lalu, pelan-pelan aja ya.")
-        else:
-            kalimat.append("Stresmu stabil dibanding minggu lalu, pertahankan!")
-    return " ".join(kalimat)
-
-
-def fakta_wrapped(s):
-    """Statistik diubah jadi kalimat fakta yang mudah dibaca LLM (angka sudah diformat)."""
-    fakta = [
-        f"Mencatat {s['hari_tercatat']} dari 7 hari",
-        f"Total tidur {_angka(s['total_tidur_jam'])} jam (rata-rata {_angka(s['rata_tidur_jam'])} jam per malam)"
-        if s["rata_tidur_jam"] is not None else None,
-        f"Total olahraga {s['total_olahraga_menit']} menit",
-        f"Rata-rata minum {_angka(s['rata_air_gelas'])} gelas air per hari" if s["rata_air_gelas"] is not None else None,
-        f"Hari paling tenang: {s['hari_paling_tenang']['hari']} (stres {s['hari_paling_tenang']['stres']})"
-        if s["hari_paling_tenang"] else None,
-        f"Hari paling berat: {s['hari_paling_berat']['hari']} (stres {s['hari_paling_berat']['stres']})"
-        if s["hari_paling_berat"] else None,
-        f"Pemicu stres yang paling sering muncul: {s['pemicu_terbesar']}" if s["pemicu_terbesar"] else None,
-        f"Pola hari yang paling sering: {s['pola_terbanyak']}" if s["pola_terbanyak"] else None,
-    ]
-    if s["perubahan_stres"] is not None:
-        arah = "naik" if s["perubahan_stres"] > 0 else "turun" if s["perubahan_stres"] < 0 else "sama"
-        selisih = f" {_angka(abs(s['perubahan_stres']))} poin" if s["perubahan_stres"] else ""
-        fakta.append(f"Rata-rata stres {_angka(s['rata_stres'])}, {arah}{selisih} dibanding minggu lalu")
-    elif s["rata_stres"] is not None:
-        fakta.append(f"Rata-rata stres {_angka(s['rata_stres'])}")
-    return [f for f in fakta if f]
-
-
-def susun_narasi(statistik):
-    """Narasi 3-4 kalimat dari LLM; cadangan template jika LLM gagal."""
-    from services import llm
-
-    try:
-        teks, _ = llm.chat(
-            [{"role": "system", "content": llm.PROMPT_WRAPPED},
-             {"role": "user", "content": "Fakta minggu ini:\n- " + "\n- ".join(fakta_wrapped(statistik))}],
-            temperature=0.7, max_tokens=500, timeout=20, reasoning_effort="low",
-        )
-        return " ".join(teks.split())
-    except llm.LLMError as e:
-        log.warning("Narasi Wrapped memakai template: %s", e)
-        return narasi_cadangan(statistik)
-
-
-def buat_wrapped(minggu_mulai, user_id=DEFAULT_USER_ID, paksa=False):
-    """Membuat (atau mengambil) Wrapped untuk minggu yang dimulai Senin `minggu_mulai`.
-
-    Wrapped yang sudah tersimpan tidak dihitung ulang (kecuali paksa=True),
-    supaya rekap minggu lalu tidak berubah. None jika minggu itu tidak ada catatan.
-    """
-    minggu_mulai = senin_dari(minggu_mulai)
-    ada = Wrapped.query.filter_by(user_id=user_id, minggu_mulai=minggu_mulai).first()
-    if ada and not paksa:
-        return ada
-    statistik = statistik_mingguan(minggu_mulai, user_id)
-    if statistik is None:
-        return None
-    narasi = susun_narasi(statistik)
-    if ada:
-        ada.statistik, ada.narasi = json.dumps(statistik, ensure_ascii=False), narasi
-    else:
-        ada = Wrapped(user_id=user_id, minggu_mulai=minggu_mulai,
-                      statistik=json.dumps(statistik, ensure_ascii=False), narasi=narasi)
-        db.session.add(ada)
-    db.session.commit()
-    return ada
-
-
-def wrapped_minggu_lalu(user_id=DEFAULT_USER_ID):
-    """Wrapped untuk minggu lengkap terakhir (Senin-Minggu sebelum minggu ini)."""
-    return buat_wrapped(senin_dari(date.today()) - timedelta(days=7), user_id)
-
-
-def wrapped_ke_dict(w):
-    return {"minggu_mulai": w.minggu_mulai.isoformat(), "statistik": json.loads(w.statistik or "{}"),
-            "narasi": w.narasi}

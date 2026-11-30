@@ -1,21 +1,20 @@
-// Beranda: rincian hari prakiraan, what-if tidur, check-in ke chatbot, dan grafik tren.
+// Beranda: rincian hari prakiraan beban, check-in, dan grafik tren.
 (function () {
   "use strict";
 
-  const NAMA_FAKTOR = {
-    tidur_3hari: "Tidur",
-    olahraga_3hari: "Olahraga",
-    jam_kuliah: "Jam kuliah",
-    kuliah_pagi: "Kuliah pagi",
-    beban_deadline: "Deadline",
-    sentimen_3hari: "Suasana hati",
+  // Komponen skor beban (services/beban.py) dan cara menampilkan nilainya
+  const KOMPONEN = {
+    jam_kuliah: ["Kuliah", (v) => `${angka(v)} jam`],
+    jam_persiapan: ["Persiapan", (v) => `${angka(v)} jam`],
+    kuliah_pagi: ["Kuliah pagi", (v) => (v ? "ada" : "tidak")],
+    agenda_kelas: ["Agenda di kelas", (v) => (v ? `bobot ${angka(v)}` : "tidak ada")],
+    tekanan: ["Tekanan deadline", (v) => angka(v)],
   };
   const NAMA_BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli",
     "Agustus", "September", "Oktober", "November", "Desember"];
 
-  const angka = (x) => String(Math.round(x * 10) / 10).replace(".", ",");
+  function angka(x) { return String(Math.round(x * 10) / 10).replace(".", ","); }
   const skorTeks = (x) => Number(x).toFixed(1).replace(".", ","); // skor cuaca selalu 1 desimal
-  const FAKTOR_UTAMA = 3; // faktor lain disimpan di "Faktor lainnya" supaya kartu tetap ringkas
   function buat(tag, kelas, teks) {
     const el = document.createElement(tag);
     if (kelas) el.className = kelas;
@@ -34,7 +33,6 @@
 
   // ===================== Prakiraan =====================
   let prakiraan = bacaJSON("data-prakiraan");
-  let skorAwal = null; // skor sebelum what-if, untuk perbandingan
   let dipilih = 0;
   const deret = document.getElementById("deret-cuaca");
   const detail = document.getElementById("detail-hari");
@@ -47,38 +45,29 @@
     detail.replaceChildren();
 
     detail.appendChild(buat("h3", "", `${h.hari}, ${tgl.getDate()} ${NAMA_BULAN[tgl.getMonth()]}`));
-    let kalimat = `${h.cuaca_nama}, perkiraan stres ${skorTeks(h.skor)}`;
-    if (skorAwal) kalimat += ` (sebelumnya ${skorTeks(skorAwal[i])})`;
     const ringkas = buat("p", "ringkas-detail cuaca-" + h.cuaca_kunci);
     ringkas.appendChild(ikonCuaca(h.cuaca_kunci));
-    ringkas.appendChild(buat("span", "", `${kalimat}. Penyebab utama: ${h.alasan}.`));
+    ringkas.appendChild(buat("span", "", `${h.cuaca_nama}, skor beban ${skorTeks(h.skor)} dari 10. ${h.alasan[0].toUpperCase()}${h.alasan.slice(1)}.`));
     detail.appendChild(ringkas);
 
-    // Batang kontribusi: berapa poin tiap faktor menaikkan/menurunkan stres dibanding hari biasa
-    const faktor = Object.entries(h.kontribusi).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
-    const maks = Math.max(0.5, ...faktor.map(([, v]) => Math.abs(v)));
+    // Batang sumbangan: berapa poin tiap komponen menambah skor hari itu
+    const maks = Math.max(1, ...Object.values(h.sumbangan));
     const daftar = buat("ul", "daftar-faktor");
-    const lainnya = buat("ul", "daftar-faktor");
-    faktor.forEach(([nama, nilai], urutan) => {
-      const naik = nilai > 0.05, turun = nilai < -0.05;
-      const li = buat("li", "faktor " + (naik ? "faktor-naik" : turun ? "faktor-turun" : ""));
-      li.appendChild(buat("span", "", NAMA_FAKTOR[nama] || nama));
+    Object.entries(KOMPONEN).forEach(([kunci, [nama, format]]) => {
+      const poin = h.sumbangan[kunci] || 0;
+      const li = buat("li", "faktor " + (poin > 0 ? "faktor-naik" : ""));
+      li.appendChild(buat("span", "", nama));
       const batang = buat("span", "faktor-batang");
       const isi = buat("span", "faktor-isi");
       isi.style.display = "block";
-      isi.style.width = (Math.abs(nilai) / maks * 100).toFixed(0) + "%";
+      isi.style.width = (poin / maks * 100).toFixed(0) + "%";
       batang.appendChild(isi);
       li.appendChild(batang);
-      li.appendChild(buat("span", "faktor-nilai", naik ? `naik ${angka(nilai)}` : turun ? `turun ${angka(-nilai)}` : "biasa"));
-      (urutan < FAKTOR_UTAMA ? daftar : lainnya).appendChild(li);
+      li.appendChild(buat("span", "faktor-nilai", poin > 0 ? `${format(h.komponen[kunci])} · +${angka(poin)}` : "–"));
+      daftar.appendChild(li);
     });
     detail.appendChild(daftar);
-    if (lainnya.children.length) {
-      const lipat = buat("details", "faktor-lainnya");
-      lipat.appendChild(buat("summary", "", "Faktor lainnya"));
-      lipat.appendChild(lainnya);
-      detail.appendChild(lipat);
-    }
+    if (h.deadline) detail.appendChild(buat("p", "catatan-kecil", `Deadline terdekat yang paling menekan: ${h.deadline}.`));
 
     deret.querySelectorAll(".hari-cuaca").forEach((el, j) => el.setAttribute("aria-pressed", String(j === i)));
   }
@@ -101,44 +90,6 @@
       if (kartu) tampilkanDetail(Number(kartu.dataset.indeks));
     });
     tampilkanDetail(0);
-  }
-
-  // What-if "Kalau aku tidur 8 jam?"
-  const tombolWhatif = document.getElementById("tombol-whatif-tidur");
-  let prakiraanDasar = prakiraan; // prakiraan dengan kebiasaan sekarang
-
-  function matikanWhatif() {
-    prakiraan = prakiraanDasar;
-    skorAwal = null;
-    if (tombolWhatif) {
-      tombolWhatif.textContent = `Kalau aku tidur ${tombolWhatif.dataset.tidur} jam?`;
-      tombolWhatif.setAttribute("aria-pressed", "false");
-    }
-  }
-
-  if (tombolWhatif) {
-    tombolWhatif.addEventListener("click", async () => {
-      if (skorAwal) { // kembali ke kebiasaan sekarang
-        matikanWhatif();
-        perbaruiDeret();
-        return;
-      }
-      tombolWhatif.disabled = true;
-      try {
-        const r = await fetch(`${tombolWhatif.dataset.url}?tidur=${tombolWhatif.dataset.tidur}`);
-        const data = await r.json();
-        if (!r.ok || !data.cukup) throw new Error(data.error || data.pesan);
-        skorAwal = prakiraan.hari.map((h) => h.skor);
-        prakiraan = data;
-        tombolWhatif.textContent = "Kembali ke kebiasaanku";
-        tombolWhatif.setAttribute("aria-pressed", "true");
-        perbaruiDeret();
-      } catch (err) {
-        detail.prepend(buat("p", "", "Prakiraan belum bisa dihitung ulang, coba lagi nanti ya."));
-      } finally {
-        tombolWhatif.disabled = false;
-      }
-    });
   }
 
   // ===================== Grafik tren =====================
@@ -244,15 +195,15 @@
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const pesan = input.value.trim();
-      if (!pesan) return;
+      const cerita = input.value.trim();
+      if (!cerita) return;
       tombol.disabled = true;
       balasan.textContent = "Sebentar ya...";
       try {
         const r = await fetch(form.dataset.url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pesan }),
+          body: JSON.stringify({ cerita }),
         });
         const data = await r.json();
         balasan.textContent = r.ok ? data.balasan : (data.error || "Ada yang salah, coba lagi ya.");
@@ -265,11 +216,8 @@
           gambarGrafik(tren);
           if (deret) {
             const p = await (await fetch(form.dataset.urlPrakiraan)).json();
-            if (p.cukup) {
-              prakiraanDasar = p;
-              matikanWhatif();
-              perbaruiDeret();
-            }
+            prakiraan = p;
+            perbaruiDeret();
           }
         }
       } catch (err) {

@@ -5,25 +5,11 @@ Endpoint khusus bot (/api/bot/*) ditambahkan di tahap bot Telegram.
 
 from flask import Blueprint, jsonify, request
 
-from services import chatbot, clustering, insight, prediksi
+from services import beban, chatbot, insight
 from services import jadwal as layanan_jadwal
 from services.llm import LLMError
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
-
-
-def _angka_param(nama, bawah, atas):
-    """Parameter query angka opsional. Mengembalikan (nilai|None, pesan_error|None)."""
-    teks = request.args.get(nama)
-    if teks in (None, ""):
-        return None, None
-    try:
-        nilai = float(teks.replace(",", "."))
-    except ValueError:
-        return None, f"Parameter {nama} harus berupa angka."
-    if not bawah <= nilai <= atas:
-        return None, f"Parameter {nama} harus di antara {bawah} dan {atas}."
-    return nilai, None
 
 
 @api_bp.route("/data")
@@ -35,41 +21,9 @@ def data():
     return jsonify(insight.data_dashboard(int(rentang)))
 
 
-@api_bp.route("/analisis")
-def analisis():
-    """Hasil clustering K-Means dan regresi harian (koefisien, R², MAE, insight)."""
-    return jsonify({
-        "cluster": clustering.analisis_cluster(),
-        "regresi": prediksi.analisis_regresi(),
-    })
-
-
-@api_bp.route("/prediksi")
-def prediksi_stres():
-    """Simulator what-if: /api/prediksi?tidur=8&air=8&olahraga=30 (nilai kosong = kebiasaan 7 hari)."""
-    nilai = {}
-    for nama, (bawah, atas) in {"tidur": (0, 24), "air": (0, 30), "olahraga": (0, 600)}.items():
-        nilai[nama], error = _angka_param(nama, bawah, atas)
-        if error:
-            return jsonify({"error": error}), 400
-
-    hasil_latih = prediksi.latih_model_harian()
-    if hasil_latih is None:
-        return jsonify({"cukup": False,
-                        "pesan": f"Data belum cukup: prediksi butuh minimal {prediksi.MIN_HARI_REGRESI} hari catatan."})
-    biasa = prediksi.rata_rata_kebiasaan()
-    masukan = {k: v if v is not None else biasa[k] for k, v in nilai.items()}
-    return jsonify({
-        "cukup": True,
-        "masukan": masukan,
-        "prediksi_stres": prediksi.prediksi_stres(**masukan, hasil_latih=hasil_latih),
-        "prediksi_kebiasaan_sekarang": prediksi.prediksi_stres(**biasa, hasil_latih=hasil_latih),
-    })
-
-
 @api_bp.route("/insight")
 def insight_api():
-    """Statistik pemicu stres (bulan ini atau ?bulan=YYYY-MM) dan kurva Sweet Spot."""
+    """Statistik pemicu stres (bulan ini atau ?bulan=YYYY-MM) dan Sweet Spot tidur."""
     tahun = bulan = None
     teks = request.args.get("bulan")
     if teks:
@@ -87,27 +41,50 @@ def insight_api():
 
 @api_bp.route("/prakiraan")
 def prakiraan():
-    """Prakiraan Cuaca Mental 7 hari; parameter `tidur` opsional untuk what-if."""
-    tidur, error = _angka_param("tidur", 0, 24)
-    if error:
-        return jsonify({"error": error}), 400
-    return jsonify(prediksi.prakiraan_7_hari(tidur=tidur))
+    """Prakiraan cuaca beban 7 hari mulai hari ini (berbasis aturan) dan peringatan dini."""
+    hasil = beban.prakiraan_beban()
+    hasil["peringatan"] = beban.peringatan_dini(hasil)
+    return jsonify(hasil)
 
 
-@api_bp.route("/chat", methods=["POST"])
-def chat():
-    """Pesan chatbot web.
+def _angka_body(data, nama, bawah, atas):
+    """Angka opsional dari body JSON. Mengembalikan (nilai|None, pesan_error|None)."""
+    nilai = data.get(nama)
+    if nilai in (None, ""):
+        return None, None
+    try:
+        nilai = float(str(nilai).replace(",", "."))
+    except ValueError:
+        return None, f"Isian {nama} harus berupa angka."
+    if not bawah <= nilai <= atas:
+        return None, f"Isian {nama} harus di antara {angka_teks(bawah)} dan {angka_teks(atas)}."
+    return nilai, None
 
-    Request : {"pesan": "semalem cuma tidur 4 jam"}
-    Response: {"balasan": "...", "jenis": "catat", "tersimpan": {...}|null, "mode": "llm"|"regex"}
+
+def angka_teks(x):
+    return str(int(x)) if float(x) == int(x) else str(x)
+
+
+@api_bp.route("/checkin", methods=["POST"])
+def checkin():
+    """Check-in hibrida: isian cepat (tidur, stres) dan/atau cerita bebas.
+
+    Request : {"tidur": 6, "stres": 7, "cerita": "seharian ngerjain laporan"}
+    Response: {"balasan": "...", "tersimpan": {...}|null, "mode": "llm"|"regex"|"isian"|"aturan"}
     """
     data = request.get_json(silent=True) or {}
-    pesan = str(data.get("pesan") or "").strip()
-    if not pesan:
-        return jsonify({"error": "Pesannya masih kosong."}), 400
-    if len(pesan) > chatbot.BATAS_PESAN:
-        return jsonify({"error": f"Pesan terlalu panjang (maksimal {chatbot.BATAS_PESAN} karakter)."}), 400
-    return jsonify(chatbot.proses_pesan(pesan, sumber="web"))
+    cerita = str(data.get("cerita") or "").strip()
+    if len(cerita) > chatbot.BATAS_PESAN:
+        return jsonify({"error": f"Cerita terlalu panjang (maksimal {chatbot.BATAS_PESAN} karakter)."}), 400
+    tidur, error = _angka_body(data, "tidur", 0, 24)
+    if error:
+        return jsonify({"error": error}), 400
+    stres, error = _angka_body(data, "stres", 1, 10)
+    if error:
+        return jsonify({"error": error}), 400
+    if not cerita and tidur is None and stres is None:
+        return jsonify({"error": "Isi jam tidur, tingkat stres, atau ceritakan harimu dulu."}), 400
+    return jsonify(chatbot.proses_checkin(cerita=cerita, tidur=tidur, stres=stres, sumber="web"))
 
 
 @api_bp.route("/jadwal/parse", methods=["POST"])

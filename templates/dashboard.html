@@ -9,23 +9,17 @@
 {% block content %}
 <h1>Hai, {{ nama }}</h1>
 
-{# ---------------- 1. Prakiraan Cuaca Mental (fokus utama) ---------------- #}
+{# ---------------- 1. Prakiraan cuaca beban (fokus utama) ---------------- #}
 <section class="kartu" aria-labelledby="judul-prakiraan">
-  <div class="kepala-kartu">
-    <h2 class="judul-kartu" id="judul-prakiraan">Prakiraan 7 hari</h2>
-    {% if prakiraan.cukup and prakiraan.asumsi.tidur_3hari < 8 %}
-      <button type="button" id="tombol-whatif-tidur" aria-pressed="false"
-              data-url="{{ url_for('api.prakiraan') }}" data-tidur="8">Kalau aku tidur 8 jam?</button>
-    {% endif %}
-  </div>
+  <h2 class="judul-kartu" id="judul-prakiraan">Prakiraan 7 hari</h2>
 
-  {% if prakiraan.cukup %}
+  {% if prakiraan.ada_data %}
     {% if peringatan %}
       {% set p = peringatan[0] %}
       <p class="peringatan cuaca-badai" role="status">
         {{ ikon_cuaca('badai', 24) }}
         {% if p.tanggal == prakiraan.hari[0].tanggal %}Hari ini{% elif p.tanggal == prakiraan.hari[1].tanggal %}Besok{% else %}{{ p.hari }}{% endif %}
-        kayaknya berat, siapin tidur cukup ya.
+        kelihatan berat ({{ p.alasan }}). Cicil dari sekarang ya.
       </p>
     {% endif %}
 
@@ -47,7 +41,8 @@
     <script type="application/json" id="data-prakiraan">{{ prakiraan|tojson }}</script>
     {{ template_ikon_cuaca(36) }}
   {% else %}
-    <p>{{ prakiraan.pesan|replace('Data belum cukup: ', '') }} Yuk mulai cerita lewat kotak di bawah.</p>
+    <p>Prakiraan muncul begitu jadwal kuliah atau deadline diisi.
+      <a href="{{ url_for('main.jadwal') }}">Isi di Rencana</a>.</p>
   {% endif %}
 </section>
 
@@ -55,10 +50,10 @@
 <section class="kartu" aria-labelledby="judul-checkin">
   <h2 class="judul-kartu" id="judul-checkin">Gimana harimu?</h2>
   <p class="gelembung" id="balasan-checkin" aria-live="polite">{{ data.rekomendasi[0] }}</p>
-  <form class="form-checkin" id="form-checkin" data-url="{{ url_for('api.chat') }}"
+  <form class="form-checkin" id="form-checkin" data-url="{{ url_for('api.checkin') }}"
         data-url-data="{{ url_for('api.data') }}" data-url-prakiraan="{{ url_for('api.prakiraan') }}">
     <label class="sembunyi-visual" for="input-checkin">Ceritain harimu</label>
-    <textarea id="input-checkin" name="pesan" rows="1" maxlength="1000" required
+    <textarea id="input-checkin" name="cerita" rows="1" maxlength="1000" required
               placeholder="semalem tidur 6 jam, tugas numpuk..."></textarea>
     <button type="submit" class="tombol-utama" id="tombol-checkin">
       <i class="ti ti-send ikon" aria-hidden="true"></i>Kirim
@@ -76,7 +71,6 @@
   <div class="ringkasan-hari" id="ringkasan-hari">
     {% for kolom, ikon, satuan, label in [
         ('tidur', 'ti-moon-stars', 'jam', 'Tidur'),
-        ('air', 'ti-droplet', '/' ~ k.air.target ~ ' gelas', 'Air'),
         ('olahraga', 'ti-run', 'menit', 'Olahraga')] %}
       {% set item = k[kolom] %}
       {% set kosong = not k.ada_catatan or item.nilai is none %}

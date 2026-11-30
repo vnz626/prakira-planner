@@ -1,25 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Insight{% endblock %}
 
-{% set BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'] %}
 {% macro angka(x) -%}{{ (x|round(1))|string|replace('.0', '')|replace('.', ',') }}{%- endmacro %}
 
 {% block content %}
 <h1>Insight</h1>
-
-{# ---------------- Rekap minggu (pintu ke Wrapped) ---------------- #}
-<a class="kartu kartu-rekap" href="{{ url_for('main.wrapped') }}">
-  <span class="rekap-teks">
-    <span class="rekap-judul">SKSehat Wrapped</span>
-    {% if wrapped %}
-      {% set mulai = wrapped.statistik.minggu_mulai %}
-      <span>Rekap minggu {{ mulai[8:10]|int }} {{ BULAN[mulai[5:7]|int - 1] }} sudah siap.</span>
-    {% else %}
-      <span>Lihat rekap minggu lalu.</span>
-    {% endif %}
-  </span>
-  <i class="ti ti-chevron-right ikon" aria-hidden="true"></i>
-</a>
 
 {# ---------------- 1. Pemicu stres ---------------- #}
 <section class="kartu" aria-labelledby="judul-pemicu">
@@ -45,21 +30,13 @@
       </ul>
     </div>
   {% else %}
-    <p class="teks-pendukung">{{ pemicu.pesan }} Ceritain harimu di Chat, nanti pemicunya kebaca sendiri.</p>
+    <p class="teks-pendukung">{{ pemicu.pesan }} Ceritakan harimu saat check-in di Beranda, nanti pemicunya terbaca sendiri.</p>
   {% endif %}
 </section>
 
-{# ---------------- 2. Sweet Spot ---------------- #}
+{# ---------------- 2. Sweet Spot tidur ---------------- #}
 <section class="kartu" aria-labelledby="judul-sweet">
-  <div class="kepala-kartu">
-    <h2 class="judul-kartu" id="judul-sweet">Sweet Spot</h2>
-    {% if sweet.cukup %}
-      <div class="segmen" role="group" aria-label="Pilih kebiasaan">
-        <button type="button" data-sweet="tidur" aria-pressed="true">Tidur</button>
-        <button type="button" data-sweet="olahraga" aria-pressed="false">Olahraga</button>
-      </div>
-    {% endif %}
-  </div>
+  <h2 class="judul-kartu" id="judul-sweet">Sweet Spot tidur</h2>
   {% if sweet.cukup %}
     <p class="kalimat-insight">{{ sweet.insight }}</p>
     <div class="legenda" aria-hidden="true">
@@ -68,62 +45,11 @@
       <span><i class="legenda-zona"></i>Zona terbaikmu</span>
     </div>
     <div class="wadah-grafik">
-      <canvas id="grafik-sweet" role="img" aria-label="Hubungan kebiasaan dengan stres dan zona terbaikmu"></canvas>
+      <canvas id="grafik-sweet" role="img" aria-label="Hubungan lama tidur dengan stres dan zona terbaikmu"></canvas>
     </div>
     <script type="application/json" id="data-sweet">{{ sweet|tojson }}</script>
-
-    {% if regresi.cukup %}
-      <details class="terlipat coba-sendiri">
-        <summary>Coba sendiri <i class="ti ti-chevron-down ikon" aria-hidden="true"></i></summary>
-        <form id="form-simulator" data-url="{{ url_for('api.prediksi_stres') }}">
-          {% for nama, label, minimum, maksimum, langkah, awal, satuan in [
-              ('tidur', 'Tidur', 3, 11, 0.5, 7, 'jam'),
-              ('air', 'Air', 0, 15, 1, 8, 'gelas'),
-              ('olahraga', 'Olahraga', 0, 120, 5, 30, 'menit')] %}
-            <label class="geser">
-              <span>{{ label }} <output>{{ awal }}</output> {{ satuan }}</span>
-              <input type="range" name="{{ nama }}" min="{{ minimum }}" max="{{ maksimum }}" step="{{ langkah }}" value="{{ awal }}">
-            </label>
-          {% endfor %}
-        </form>
-        <p class="hasil-simulator">Perkiraan stres <strong class="angka-utama" id="hasil-simulator">–</strong> <span class="teks-pendukung">/ 10</span></p>
-        <ul class="daftar-insight">{% for k in regresi.insight %}<li>{{ k }}</li>{% endfor %}</ul>
-      </details>
-    {% endif %}
   {% else %}
-    <p class="teks-pendukung">{{ sweet.pesan|replace('Data belum cukup: ', '') }} Pola belum terlihat, lanjutkan mencatat.</p>
-  {% endif %}
-</section>
-
-{# ---------------- 3. Pola hari ---------------- #}
-<section class="kartu" aria-labelledby="judul-pola">
-  <h2 class="judul-kartu" id="judul-pola">Pola hari</h2>
-  {% if cluster.cukup %}
-    {% set total = cluster.distribusi.values()|sum %}
-    <p class="kalimat-insight">
-      {% if cluster.label_hari_ini %}Hari ini termasuk <strong>{{ cluster.label_hari_ini }}</strong>.{% endif %}
-      Pola yang paling sering: {{ cluster.label_terbanyak }}.
-    </p>
-    <div class="batang-pola" role="img"
-         aria-label="{% for label, n in cluster.distribusi.items() %}{{ label }} {{ n }} hari{{ ', ' if not loop.last }}{% endfor %}">
-      {% for label, n in cluster.distribusi.items() if n %}
-        <span class="pola-{{ loop.index0 }}" style="--porsi: {{ (n / total * 100)|round(1) }}%"></span>
-      {% endfor %}
-    </div>
-    <ul class="daftar-pola">
-      {% for label, n in cluster.distribusi.items() %}
-        {% set c = cluster.centroid[label] %}
-        <li class="pola-{{ loop.index0 }}">
-          <span class="titik-warna" aria-hidden="true"></span>
-          <span><strong>{{ label }}</strong><br>
-            <span class="teks-pendukung">tidur {{ angka(c.tidur) }} jam · olahraga {{ angka(c.olahraga) }} menit · stres {{ angka(c.stres) }}</span>
-          </span>
-          <span class="jumlah-pola">{{ n }} hari</span>
-        </li>
-      {% endfor %}
-    </ul>
-  {% else %}
-    <p class="teks-pendukung">{{ cluster.pesan|replace('Data belum cukup: ', '') }}</p>
+    <p class="teks-pendukung">{{ sweet.pesan|replace('Data belum cukup: ', '') }} Pola belum terlihat, lanjutkan check-in.</p>
   {% endif %}
 </section>
 {% endblock %}

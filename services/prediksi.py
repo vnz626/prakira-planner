@@ -1,14 +1,10 @@
-"""Prediksi stres dengan regresi linear.
+"""Model personal stres (regresi linear) dan prakiraan berbasis model.
 
-1. Regresi harian (dipakai dashboard, simulator what-if, dan chatbot):
-       stres = b0 + b1*tidur + b2*air + b3*olahraga
-   Dievaluasi dengan split 80:20 berdasarkan urutan waktu (R², MAE).
-
-2. Prakiraan Cuaca Mental 7 hari (regresi linear personal):
+Prakira memakai skor beban berbasis aturan (services/beban.py) untuk prakiraan utama.
+Modul ini menyimpan model personal yang belajar dari check-in:
        stres = b0 + b1*tidur_3hari + b2*olahraga_3hari + b3*jam_kuliah + b4*kuliah_pagi
                + b5*beban_deadline + b6*sentimen_3hari
-   Tidur, olahraga, dan sentimen hari-hari ke depan diisi rata-rata 3 hari terakhir
-   (asumsi kebiasaan tetap); jam kuliah dan deadline diambil dari jadwal dan daftar deadline.
+Model ini dirombak di tahap model personal (fitur jam_akademik, tanpa olahraga, koefisien disimpan).
 """
 
 from datetime import date, timedelta
@@ -20,8 +16,8 @@ from sklearn.metrics import mean_absolute_error, r2_score
 
 from models import DEFAULT_USER_ID, CatatanHarian, Deadline
 from services import jadwal as layanan_jadwal
+from services.beban import beban_deadline, deadline_terberat, kategori_cuaca
 
-FITUR_HARIAN = ["tidur", "air", "olahraga"]
 MIN_HARI_REGRESI = 10  # regresi dan prakiraan hanya berjalan jika data cukup
 PORSI_LATIH = 0.8  # split 80:20 berdasarkan urutan waktu
 
@@ -55,156 +51,11 @@ def evaluasi_waktu(df, fitur, target="stres"):
 
 
 # ===========================================================================
-# 1. Regresi harian
-# ===========================================================================
-
-def data_harian(user_id=DEFAULT_USER_ID):
-    """DataFrame catatan yang bisa dipakai regresi (tidur dan stres terisi), urut tanggal."""
-    baris = (
-        CatatanHarian.query.filter(
-            CatatanHarian.user_id == user_id,
-            CatatanHarian.tidur.isnot(None),
-            CatatanHarian.stres.isnot(None),
-        )
-        .order_by(CatatanHarian.tanggal)
-        .all()
-    )
-    return pd.DataFrame(
-        [{"tanggal": c.tanggal, "tidur": c.tidur, "air": c.air or 0,
-          "olahraga": c.olahraga or 0, "stres": c.stres} for c in baris],
-        columns=["tanggal", *FITUR_HARIAN, "stres"],
-    )
-
-
-def latih_model_harian(user_id=DEFAULT_USER_ID):
-    """Melatih LinearRegression dari catatan user. None jika data kurang dari MIN_HARI_REGRESI."""
-    df = data_harian(user_id)
-    if len(df) < MIN_HARI_REGRESI:
-        return None
-    model = LinearRegression().fit(df[FITUR_HARIAN], df["stres"])
-    return {"model": model, "jumlah_data": len(df), "data": df}
-
-
-def prediksi_stres(tidur, air, olahraga, user_id=DEFAULT_USER_ID, hasil_latih=None):
-    """Prediksi stres untuk kombinasi tidur (jam), air (gelas), olahraga (menit).
-
-    Mengembalikan float 1-10, atau None jika data belum cukup.
-    `hasil_latih` boleh diberikan supaya model tidak dilatih ulang.
-    """
-    hasil_latih = hasil_latih or latih_model_harian(user_id)
-    if hasil_latih is None:
-        return None
-    x = pd.DataFrame([[tidur, air, olahraga]], columns=FITUR_HARIAN)
-    return batasi_stres(hasil_latih["model"].predict(x)[0])
-
-
-def rata_rata_kebiasaan(user_id=DEFAULT_USER_ID, hari=7):
-    """Rata-rata tidur/air/olahraga dalam `hari` terakhir (dipakai sebagai nilai 'biasanya')."""
-    df = data_harian(user_id)
-    if df.empty:
-        return None
-    terbaru = df[df["tanggal"] >= date.today() - timedelta(days=hari - 1)]
-    if terbaru.empty:
-        terbaru = df.tail(hari)  # tidak ada data minggu ini: pakai catatan terakhir
-    return {k: round(float(terbaru[k].mean()), 1) for k in FITUR_HARIAN}
-
-
-# Satuan insight: efek koefisien dinyatakan per satuan yang mudah dibayangkan
-SATUAN_INSIGHT = {
-    "tidur": (1, "Tiap +1 jam tidur"),
-    "air": (1, "Tiap +1 gelas air"),
-    "olahraga": (30, "Tiap +30 menit olahraga"),
-}
-
-
-def kalimat_efek(pembuka, efek):
-    if abs(efek) < 0.05:
-        return f"{pembuka}, stres hampir tidak berubah."
-    return f"{pembuka}, stres {'naik' if efek > 0 else 'turun'} {angka(abs(efek))} poin."
-
-
-def analisis_regresi(user_id=DEFAULT_USER_ID):
-    """Koefisien, insight, evaluasi R²/MAE, dan data stres aktual vs prediksi untuk dashboard."""
-    hasil_latih = latih_model_harian(user_id)
-    if hasil_latih is None:
-        jumlah = len(data_harian(user_id))
-        return {"cukup": False, "jumlah_data": jumlah, "minimal": MIN_HARI_REGRESI,
-                "pesan": f"Data belum cukup: regresi butuh minimal {MIN_HARI_REGRESI} hari catatan."}
-
-    model, df = hasil_latih["model"], hasil_latih["data"]
-    koef = dict(zip(FITUR_HARIAN, (float(b) for b in model.coef_)))
-    insight = [kalimat_efek(SATUAN_INSIGHT[k][1], koef[k] * SATUAN_INSIGHT[k][0]) for k in FITUR_HARIAN]
-    evaluasi = evaluasi_waktu(df, FITUR_HARIAN)
-
-    prediksi_semua = np.clip(model.predict(df[FITUR_HARIAN]), 1, 10)
-    batas_uji = evaluasi.get("tanggal_uji_mulai")
-    return {
-        "cukup": True,
-        "jumlah_data": len(df),
-        "intercept": round(float(model.intercept_), 3),
-        "koefisien": {k: round(v, 3) for k, v in koef.items()},
-        "persamaan": (f"stres = {angka(model.intercept_)} "
-                      + " ".join(f"{'+' if koef[k] >= 0 else '-'} {abs(koef[k]):.3f}·{k}" for k in FITUR_HARIAN)),
-        "insight": insight,
-        "evaluasi": evaluasi,
-        "aktual_vs_prediksi": [
-            {"tanggal": t.isoformat(), "aktual": int(a), "prediksi": round(float(p), 1),
-             "data_uji": bool(batas_uji and t.isoformat() >= batas_uji)}
-            for t, a, p in zip(df["tanggal"], df["stres"], prediksi_semua)
-        ],
-    }
-
-
-# ===========================================================================
-# 2. Prakiraan Cuaca Mental
+# Prakiraan berbasis model personal
 # ===========================================================================
 
 FITUR_PRAKIRAAN = ["tidur_3hari", "olahraga_3hari", "jam_kuliah", "kuliah_pagi", "beban_deadline", "sentimen_3hari"]
-JENDELA_DEADLINE = 14  # hari; deadline lebih jauh dari ini belum dianggap membebani
 AMBANG_ALASAN = 0.25  # kontribusi minimal (poin stres) supaya faktor disebut sebagai alasan
-
-# (batas atas skor, ikon, nama, kunci) dari tabel rancangan
-KATEGORI_CUACA = [
-    (3, "☀️", "Tenang", "tenang"),
-    (5, "⛅", "Berawan", "berawan"),
-    (7, "🌧️", "Hujan", "hujan"),
-    (10, "⛈️", "Badai", "badai"),
-]
-
-
-def kategori_cuaca(skor):
-    bulat = int(round(skor))
-    for batas, ikon, nama, kunci in KATEGORI_CUACA:
-        if bulat <= batas:
-            return {"ikon": ikon, "nama": nama, "kunci": kunci}
-    return {"ikon": "⛈️", "nama": "Badai", "kunci": "badai"}
-
-
-def beban_deadline(tanggal, daftar_deadline):
-    """Jumlah bobot deadline dibagi jarak harinya (deadline dalam 14 hari ke depan).
-
-    Deadline di hari yang sama dihitung berjarak 1 hari supaya tidak dibagi nol.
-    `daftar_deadline`: list (judul, tanggal, bobot).
-    """
-    total = 0.0
-    for _, tgl, bobot in daftar_deadline:
-        jarak = (tgl - tanggal).days
-        if 0 <= jarak <= JENDELA_DEADLINE:
-            total += bobot / max(jarak, 1)
-    return round(total, 3)
-
-
-def deadline_terberat(tanggal, daftar_deadline):
-    """Deadline yang paling membebani pada tanggal itu, sebagai teks 'H-1 UTS Basis Data'."""
-    kandidat = []
-    for judul, tgl, bobot in daftar_deadline:
-        jarak = (tgl - tanggal).days
-        if 0 <= jarak <= JENDELA_DEADLINE:
-            kandidat.append((bobot / max(jarak, 1), jarak, judul))
-    if not kandidat:
-        return None
-    _, jarak, judul = max(kandidat)
-    return f"hari H {judul}" if jarak == 0 else f"H-{jarak} {judul}"
 
 
 def _semua_deadline(user_id, hanya_aktif):
@@ -385,18 +236,10 @@ def prakiraan_7_hari(user_id=DEFAULT_USER_ID, tidur=None, mulai=None, jumlah_har
         "whatif_tidur": tidur,
         "asumsi": asumsi,
         "hari": hari,
-        "terberat": {k: terberat[k] for k in ("tanggal", "hari", "skor", "cuaca_ikon", "cuaca_nama", "alasan")},
+        "terberat": {k: terberat[k] for k in ("tanggal", "hari", "skor", "cuaca_kunci", "cuaca_nama", "alasan")},
         "insight": insight_prakiraan(koef),
         "koefisien": {f: round(v, 3) for f, v in koef.items()},
         "intercept": round(float(model.intercept_), 3),
         "evaluasi": evaluasi_waktu(hasil_latih["data"], FITUR_PRAKIRAAN),
         "jumlah_data": len(hasil_latih["data"]),
     }
-
-
-def peringatan_dini(user_id=DEFAULT_USER_ID, prakiraan=None):
-    """Hari ⛈️ Badai dalam 3 hari ke depan (hari ini sampai lusa), untuk pesan pagi bot."""
-    prakiraan = prakiraan or prakiraan_7_hari(user_id)
-    if not prakiraan.get("cukup"):
-        return []
-    return [h for h in prakiraan["hari"][:3] if h["cuaca_kunci"] == "badai"]
