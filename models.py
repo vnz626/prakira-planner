@@ -36,6 +36,15 @@ class Profil(db.Model):
     kode_tautan = db.Column(db.String(6))  # kode sementara untuk /start <kode>
     jam_checkin = db.Column(db.Time, nullable=False, default=time(21, 0))
     jam_prakiraan = db.Column(db.Time, nullable=False, default=time(6, 30))
+    # Pengaturan penjadwal sesi persiapan
+    maks_jam_belajar = db.Column(db.Float, nullable=False, default=4.0, server_default="4.0")
+    jam_belajar_mulai = db.Column(db.Time, nullable=False, default=time(8, 0), server_default="08:00:00.000000")
+    jam_belajar_selesai = db.Column(db.Time, nullable=False, default=time(22, 0), server_default="22:00:00.000000")
+    hari_libur = db.Column(db.String(20), nullable=False, default="6", server_default="6")  # 0 = Senin
+    rencana_disusun = db.Column(db.Date)  # penanda susun ulang sekali sehari
+
+    def daftar_libur(self):
+        return {int(x) for x in (self.hari_libur or "").split(",") if x.strip().isdigit()}
 
     def __repr__(self):
         return f"<Profil {self.id} {self.nama}>"
@@ -89,9 +98,49 @@ class Deadline(db.Model):
     tanggal = db.Column(db.Date, nullable=False)
     bobot = db.Column(db.Integer, nullable=False, default=2)  # 1 ringan, 2 sedang, 3 berat
     selesai = db.Column(db.Boolean, nullable=False, default=False)
+    jenis = db.Column(db.String(20), nullable=False, default="tugas", server_default="tugas")
+    tempat = db.Column(db.String(10), nullable=False, default="kumpul", server_default="kumpul")  # kelas/kumpul
+    jadwal_id = db.Column(db.Integer, db.ForeignKey("jadwal_kuliah.id", ondelete="SET NULL",
+                                                    name="fk_deadline_jadwal"))
+    jam = db.Column(db.Time)  # jam tenggat (kelas: jam mulai kuliah)
+    estimasi_jam = db.Column(db.Float, nullable=False, default=6.0, server_default="6.0")
+    progres = db.Column(db.Integer, nullable=False, default=0, server_default="0")  # 0-100
+
+    jadwal = db.relationship("JadwalKuliah")
+    sesi = db.relationship("SesiPersiapan", back_populates="deadline",
+                           cascade="all, delete-orphan", passive_deletes=True)
 
     def __repr__(self):
         return f"<Deadline {self.judul} {self.tanggal}>"
+
+
+class SesiPersiapan(db.Model):
+    """Satu blok waktu untuk mencicil sebuah deadline."""
+
+    __tablename__ = "sesi_persiapan"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("profil.id"), nullable=False, index=True)
+    deadline_id = db.Column(db.Integer, db.ForeignKey("deadline.id", ondelete="CASCADE"),
+                            nullable=False, index=True)
+    tanggal = db.Column(db.Date, nullable=False, index=True)
+    jam_mulai = db.Column(db.Time, nullable=False)
+    jam_selesai = db.Column(db.Time, nullable=False)
+    status = db.Column(db.String(10), nullable=False, default="rencana")  # rencana/selesai/terlewat
+    dikunci = db.Column(db.Boolean, nullable=False, default=False)  # tidak dipindah penjadwal
+    menit_realisasi = db.Column(db.Integer)  # diisi saat ditandai selesai
+    persen_tambah = db.Column(db.Integer)  # tambahan progres saat selesai, supaya bisa dibatalkan tepat
+
+    deadline = db.relationship("Deadline", back_populates="sesi")
+
+    @property
+    def menit(self):
+        """Durasi rencana dalam menit."""
+        return (self.jam_selesai.hour * 60 + self.jam_selesai.minute
+                - self.jam_mulai.hour * 60 - self.jam_mulai.minute)
+
+    def __repr__(self):
+        return f"<SesiPersiapan {self.deadline_id} {self.tanggal} {self.jam_mulai} {self.status}>"
 
 
 class JadwalKuliah(db.Model):

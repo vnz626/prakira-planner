@@ -7,7 +7,7 @@ Modul ini menyimpan model personal yang belajar dari check-in:
 Model ini dirombak di tahap model personal (fitur jam_akademik, tanpa olahraga, koefisien disimpan).
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 import numpy as np
 import pandas as pd
@@ -17,6 +17,7 @@ from sklearn.metrics import mean_absolute_error, r2_score
 from models import DEFAULT_USER_ID, CatatanHarian, Deadline
 from services import jadwal as layanan_jadwal
 from services.beban import beban_deadline, deadline_terberat, kategori_cuaca
+from services import waktu
 
 MIN_HARI_REGRESI = 10  # regresi dan prakiraan hanya berjalan jika data cukup
 PORSI_LATIH = 0.8  # split 80:20 berdasarkan urutan waktu
@@ -189,7 +190,7 @@ def prakiraan_7_hari(user_id=DEFAULT_USER_ID, tidur=None, mulai=None, jumlah_har
     if tidur is not None:
         asumsi["tidur_3hari"] = float(tidur)
 
-    mulai = mulai or date.today()
+    mulai = mulai or waktu.hari_ini()
     jadwal = layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif(user_id), user_id)
     deadline_aktif = _semua_deadline(user_id, hanya_aktif=True)
 

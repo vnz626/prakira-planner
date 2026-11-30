@@ -3,9 +3,12 @@
 Endpoint khusus bot (/api/bot/*) ditambahkan di tahap bot Telegram.
 """
 
+from datetime import datetime
+
 from flask import Blueprint, jsonify, request
 
-from services import beban, chatbot, insight
+from models import DEFAULT_USER_ID, SesiPersiapan, db
+from services import beban, chatbot, estimasi, insight, penjadwal
 from services import jadwal as layanan_jadwal
 from services.llm import LLMError
 
@@ -37,6 +40,59 @@ def insight_api():
         "pemicu": insight.statistik_pemicu(tahun, bulan),
         "sweet_spot": insight.sweet_spot(),
     })
+
+
+@api_bp.route("/estimasi")
+def saran_estimasi():
+    """Saran jam persiapan: /api/estimasi?jenis=tugas&bobot=2"""
+    jenis, bobot = request.args.get("jenis"), request.args.get("bobot", type=int)
+    if jenis not in estimasi.JENIS or bobot not in estimasi.BOBOT:
+        return jsonify({"error": "Jenis atau bobot tidak dikenal."}), 400
+    return jsonify(estimasi.saran_estimasi(jenis, bobot))
+
+
+@api_bp.route("/sesi/<int:id>", methods=["PATCH"])
+def ubah_sesi(id):
+    """Mengubah satu sesi persiapan lalu menyusun ulang rencana.
+
+    Body (pilih yang perlu):
+      {"tanggal": "2026-12-05", "jam_mulai": "09:00"}  pindah (sekaligus mengunci)
+      {"dikunci": true|false}
+      {"selesai": true|false, "menit": 90}              tandai / batalkan selesai
+    """
+    sesi = SesiPersiapan.query.filter_by(id=id, user_id=DEFAULT_USER_ID).first()
+    if sesi is None:
+        return jsonify({"error": "Sesi tidak ditemukan. Muat ulang halaman."}), 404
+    data = request.get_json(silent=True) or {}
+    try:
+        if "tanggal" in data or "jam_mulai" in data:
+            try:
+                tanggal = datetime.strptime(str(data.get("tanggal")), "%Y-%m-%d").date()
+                mulai = datetime.strptime(str(data.get("jam_mulai")), "%H:%M").time()
+            except ValueError:
+                raise penjadwal.SesiError("Tanggal atau jam tidak valid.")
+            penjadwal.pindahkan(sesi, tanggal, mulai)
+        elif "selesai" in data:
+            if data["selesai"]:
+                menit = data.get("menit")
+                if menit is not None and not isinstance(menit, int):
+                    raise penjadwal.SesiError("Waktu realisasi harus berupa angka menit.")
+                penjadwal.tandai_selesai(sesi, menit)
+            else:
+                penjadwal.batalkan_selesai(sesi)
+        elif "dikunci" in data:
+            if sesi.status != "rencana":
+                raise penjadwal.SesiError("Hanya sesi yang belum selesai yang bisa dikunci.")
+            sesi.dikunci = bool(data["dikunci"])
+        else:
+            return jsonify({"error": "Tidak ada yang diubah."}), 400
+    except penjadwal.SesiError as e:
+        db.session.rollback()
+        return jsonify({"error": str(e)}), 400
+    db.session.commit()
+    progres = sesi.deadline.progres
+    penjadwal.susun_rencana()
+    return jsonify({"ok": True, "progres": progres})
 
 
 @api_bp.route("/prakiraan")

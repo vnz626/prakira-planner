@@ -97,6 +97,13 @@ def run_migrations_online():
     connectable = get_engine()
 
     with connectable.connect() as connection:
+        # Mode batch SQLite membuat ulang tabel (salin, hapus, ganti nama). Dengan foreign key
+        # aktif, penghapusan tabel lama bisa ditolak atau ikut menghapus baris yang merujuknya,
+        # jadi pengecekannya dimatikan selama migrasi. PRAGMA ini harus di luar transaksi.
+        if connection.dialect.name == "sqlite":
+            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            connection.commit()
+
         context.configure(
             connection=connection,
             target_metadata=get_metadata(),

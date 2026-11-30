@@ -2,7 +2,8 @@
 
 Membuat:
 - jadwal kuliah contoh (Senin-Jumat, 2 hari kuliah pagi),
-- 6 deadline yang tersebar (4 sudah lewat, 2 akan datang),
+- 7 deadline (4 sudah lewat, 3 akan datang, termasuk agenda di kelas beberapa minggu lagi)
+  beserta sesi persiapan yang disusun otomatis,
 - 60 hari catatan harian (sampai kemarin) dengan cerita dan pemicu.
 
 Stres dibuat mengikuti pola dari dokumen rancangan:
@@ -27,8 +28,10 @@ from models import (
     Deadline,
     JadwalKuliah,
     Profil,
+    SesiPersiapan,
     db,
 )
+from services import estimasi, penjadwal
 from services.sentimen import skor_sentimen
 
 random.seed(42)  # supaya hasil seeder selalu sama
@@ -67,33 +70,35 @@ JADWAL = [
     ("Rekayasa Perangkat Lunak", 4, "09:00", "11:30", "R. 303"),
 ]
 
-# --- Deadline: (judul, selisih hari dari hari ini, bobot) ------------------
+# --- Deadline: (judul, selisih hari, bobot, jenis, mata kuliah jika terjadi di kelas) ---
+# Untuk agenda di kelas, tanggalnya digeser ke pertemuan pertama mata kuliah itu setelah selisih hari.
 DEADLINE = [
-    ("Laporan Praktikum Basis Data", -45, 2),
-    ("Kuis Statistika", -31, 1),
-    ("UTS Algoritma dan Struktur Data", -17, 3),
-    ("Tugas Besar Pemrograman Web", -6, 3),
-    ("Presentasi Kecerdasan Buatan", 3, 2),
-    ("UAS Basis Data", 9, 3),
+    ("Laporan Praktikum Basis Data", -45, 2, "tugas", None),
+    ("Kuis Statistika", -31, 1, "kuis", None),
+    ("UTS Algoritma dan Struktur Data", -17, 3, "ujian", None),
+    ("Tugas Besar Pemrograman Web", -6, 3, "tugas", None),
+    ("Presentasi Kecerdasan Buatan", 3, 2, "presentasi", "Kecerdasan Buatan"),
+    ("UAS Basis Data", 9, 3, "ujian", "Basis Data"),
+    ("Presentasi Jaringan Komputer", 15, 2, "presentasi", "Jaringan Komputer"),
 ]
 
 # --- Cerita contoh per suasana, beserta pemicu yang cocok -----------------
 CERITA_BERAT = [
-    ("Begadang ngerjain {deadline}, kepala pusing banget.", "tugas"),
+    ("Begadang ngerjain {deadline}, kepala pusing banget.", "deadline"),
     ("Panik belajar buat {deadline}, materinya banyak banget.", "ujian"),
-    ("Revisian dari dosen numpuk, rasanya capek dan kesel.", "dosen"),
+    ("Revisian dari dosen numpuk, rasanya capek dan kesel.", "deadline"),
     ("Rapat organisasi sampai malam, tugas jadi keteteran.", "organisasi"),
-    ("Uang bulanan menipis, jadi kepikiran terus.", "keuangan"),
-    ("Lagi ada masalah di rumah, susah fokus kuliah.", "keluarga"),
-    ("Habis berantem sama pacar, mood berantakan seharian.", "hubungan"),
-    ("Badan meriang dan pusing, kuliah jadi nggak masuk.", "kesehatan"),
+    ("Uang bulanan menipis, jadi kepikiran terus.", "lainnya"),
+    ("Lagi ada masalah di rumah, susah fokus kuliah.", "lainnya"),
+    ("Habis berantem sama pacar, mood berantakan seharian.", "lainnya"),
+    ("Badan meriang dan pusing, kuliah jadi nggak masuk.", "lainnya"),
 ]
 CERITA_SEDANG = [
-    ("Kuliah padat seharian, lumayan capek tapi masih oke.", "tugas"),
-    ("Ada tugas kelompok yang belum jelas pembagiannya.", "tugas"),
+    ("Kuliah padat seharian, lumayan capek tapi masih oke.", "lainnya"),
+    ("Ada tugas kelompok yang belum jelas pembagiannya.", "deadline"),
     ("Persiapan {deadline} mulai dicicil sedikit-sedikit.", "ujian"),
     ("Proker organisasi lagi sibuk, harus bagi waktu.", "organisasi"),
-    ("Dosen ngasih tugas mendadak, agak keteteran.", "dosen"),
+    ("Dosen ngasih tugas mendadak, agak keteteran.", "deadline"),
     ("Hari biasa aja, sedikit bosan di kelas.", "lainnya"),
 ]
 CERITA_RINGAN = [
@@ -213,7 +218,7 @@ def buat_catatan(tanggal, daftar_deadline):
 
 def kosongkan_data():
     """Hapus data lama milik profil default (profil sendiri tidak dihapus)."""
-    for model in (ChatHistory, CatatanHarian, Deadline, JadwalKuliah):
+    for model in (SesiPersiapan, ChatHistory, CatatanHarian, Deadline, JadwalKuliah):
         model.query.filter_by(user_id=DEFAULT_USER_ID).delete()
     db.session.commit()
 
@@ -241,18 +246,31 @@ def seed():
             )
         )
 
+    db.session.flush()
+    jadwal_per_matkul = {j.matkul: j for j in JadwalKuliah.query.filter_by(user_id=DEFAULT_USER_ID)}
+
     # 2. Deadline (yang sudah lewat ditandai selesai)
     daftar_deadline = []
-    for judul, selisih, bobot in DEADLINE:
+    for judul, selisih, bobot, jenis, matkul in DEADLINE:
         tgl = hari_ini + timedelta(days=selisih)
+        kuliah = jadwal_per_matkul.get(matkul)
+        if kuliah:
+            tgl += timedelta(days=(kuliah.hari - tgl.weekday()) % 7)
         daftar_deadline.append((judul, tgl, bobot))
+        selesai = tgl < hari_ini
         db.session.add(
             Deadline(
                 user_id=DEFAULT_USER_ID,
                 judul=judul,
                 tanggal=tgl,
                 bobot=bobot,
-                selesai=tgl < hari_ini,
+                selesai=selesai,
+                jenis=jenis,
+                tempat="kelas" if kuliah else "kumpul",
+                jadwal_id=kuliah.id if kuliah else None,
+                jam=kuliah.jam_mulai if kuliah else time(23, 59),
+                estimasi_jam=estimasi.patokan_jam(jenis, bobot),
+                progres=100 if selesai else 0,
             )
         )
 
@@ -271,9 +289,13 @@ def seed():
 
     db.session.commit()
 
+    # 4. Sesi persiapan untuk deadline yang akan datang
+    rencana = penjadwal.susun_rencana(DEFAULT_USER_ID)
+
     jumlah = CatatanHarian.query.filter_by(user_id=DEFAULT_USER_ID).count()
     print(f"Jadwal kuliah : {len(JADWAL)} sesi ({SEMESTER})")
     print(f"Deadline      : {len(DEADLINE)}")
+    print(f"Sesi persiapan: {len(rencana['sesi'])}")
     print(f"Catatan harian: {jumlah} hari (sampai {hari_ini - timedelta(days=1)})")
     print(f"Sweet Spot asli: tidur {OPTIMUM_TIDUR:.2f} jam, olahraga {OPTIMUM_OLAHRAGA:.0f} menit")
 

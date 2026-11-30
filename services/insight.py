@@ -14,6 +14,8 @@ from sklearn.linear_model import LinearRegression
 
 from models import DEFAULT_USER_ID, CatatanHarian
 from services import jadwal as layanan_jadwal
+from services import waktu
+from services.llm import KATEGORI_PEMICU
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +40,7 @@ def saran_jadwal_besok(jam_kuliah_besok):
     """Saran jam tidur jika besok ada kuliah pagi (mulai sebelum 08.00)."""
     if jam_kuliah_besok is None or jam_kuliah_besok >= layanan_jadwal.BATAS_KULIAH_PAGI:
         return None
-    bangun = datetime.combine(date.today(), jam_kuliah_besok) - PERSIAPAN_PAGI
+    bangun = datetime.combine(waktu.hari_ini(), jam_kuliah_besok) - PERSIAPAN_PAGI
     tidur = (bangun - DURASI_TIDUR_IDEAL).time()
     return f"Besok kuliah jam {format_jam(jam_kuliah_besok)}, usahakan tidur sebelum {format_jam(tidur)}."
 
@@ -77,7 +79,7 @@ def buat_rekomendasi(catatan_hari_ini, jam_kuliah_besok=None):
 
 def rekomendasi_hari_ini(catatan_hari_ini, tanggal=None, user_id=DEFAULT_USER_ID):
     """buat_rekomendasi() lengkap dengan jadwal kuliah besok."""
-    tanggal = tanggal or date.today()
+    tanggal = tanggal or waktu.hari_ini()
     return buat_rekomendasi(catatan_hari_ini, kuliah_pertama(tanggal + timedelta(days=1), user_id))
 
 
@@ -115,7 +117,7 @@ def kata_status(kolom, status):
 
 def data_dashboard(jumlah_hari=7, user_id=DEFAULT_USER_ID):
     """Kartu hari ini, tren harian, dan rata-rata stres per hari dalam seminggu."""
-    hari_ini = date.today()
+    hari_ini = waktu.hari_ini()
     mulai = hari_ini - timedelta(days=jumlah_hari - 1)
     catatan = {
         c.tanggal: c
@@ -162,7 +164,9 @@ def data_dashboard(jumlah_hari=7, user_id=DEFAULT_USER_ID):
 # Pemicu stres pribadi
 # ---------------------------------------------------------------------------
 
-KATEGORI_PEMICU = ["tugas", "ujian", "dosen", "organisasi", "keuangan", "keluarga", "hubungan", "kesehatan", "lainnya"]
+# Catatan lama memakai kategori umum; dipetakan saat dibaca, data di database tidak diubah
+PEMICU_LAMA = {"tugas": "deadline", "dosen": "lainnya", "keuangan": "lainnya", "keluarga": "lainnya",
+               "hubungan": "lainnya", "kesehatan": "lainnya"}
 NAMA_BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus",
               "September", "Oktober", "November", "Desember"]
 MIN_KEMUNCULAN = 2  # pemicu harus muncul minimal 2 hari supaya rata-ratanya layak dibandingkan
@@ -174,12 +178,13 @@ def _angka(x):
 
 
 def _daftar_pemicu(teks):
-    return [p for p in (teks or "").split(",") if p in KATEGORI_PEMICU]
+    daftar = (PEMICU_LAMA.get(p, p) for p in (teks or "").split(","))
+    return list(dict.fromkeys(p for p in daftar if p in KATEGORI_PEMICU))
 
 
 def statistik_pemicu(tahun=None, bulan=None, user_id=DEFAULT_USER_ID):
     """Porsi tiap pemicu dalam satu bulan dan rata-rata stres saat pemicu itu muncul."""
-    hari_ini = date.today()
+    hari_ini = waktu.hari_ini()
     tahun, bulan = tahun or hari_ini.year, bulan or hari_ini.month
     awal = date(tahun, bulan, 1)
     akhir = date(tahun + (bulan == 12), bulan % 12 + 1, 1)

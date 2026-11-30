@@ -1,0 +1,358 @@
+"""Penyusun rencana sesi persiapan (metode greedy) dan perubahan pada sesi.
+
+Aturan:
+- Sisa kerja tiap deadline (services/estimasi.py) dipecah menjadi blok 60-120 menit.
+- Rentang hari: sampai H-1 untuk agenda di kelas; sampai hari tenggat (selesai paling lambat
+  1 jam sebelum jam tenggat) untuk tugas yang dikumpulkan.
+- Kapasitas harian = maks_jam_belajar - 0,5 x jam_kuliah (minimal 0,5 jam), dikurangi sesi
+  yang sudah dikunci atau selesai di hari itu.
+- Slot di dalam jendela jam belajar, tidak menabrak kuliah (plus jeda 30 menit) atau sesi lain.
+- Hari libur tidak diisi kecuali tidak ada cara lain.
+- Sesi yang dikunci, selesai, atau (untuk hari ini) sudah mulai tidak pernah diubah.
+
+Greedy: deadline diurutkan dari tenggat terdekat lalu bobot terberat; tiap blok ditaruh di
+hari dengan sisa kapasitas terbesar (seri: hari dengan beban kuliah lebih ringan).
+Metode CP-SAT menyusul; sampai saat itu semua permintaan memakai greedy.
+"""
+
+import math
+from datetime import time, timedelta
+
+from models import DEFAULT_USER_ID, Deadline, Profil, SesiPersiapan, db
+from services import estimasi, waktu
+from services import jadwal as layanan_jadwal
+
+HORIZON = 14  # hari; deadline yang lebih jauh dicicil di horizon ini dulu
+HORIZON_MAKS = 120
+SLOT = 30  # menit
+BLOK_MIN, BLOK_IDEAL, BLOK_MAKS = 60, 90, 120
+JEDA_SETELAH_KULIAH = 30
+BATAS_SEBELUM_KUMPUL = 60
+TOLERANSI = 10  # menit; selisih pembulatan progres tidak dihitung sebagai kerja tambahan
+
+
+# ---------------------------------------------------------------------------
+# Helper waktu
+# ---------------------------------------------------------------------------
+
+def menit(t):
+    return t.hour * 60 + t.minute
+
+
+def jam(m):
+    return time(min(m // 60, 23), m % 60 if m < 24 * 60 else 59)
+
+
+def naik_slot(m):
+    return math.ceil(m / SLOT) * SLOT
+
+
+def turun_slot(m):
+    return int(m // SLOT) * SLOT
+
+
+def bulatkan_kerja(sisa_jam):
+    """Sisa kerja (jam) menjadi menit kelipatan 30."""
+    m = sisa_jam * 60
+    return 0 if m <= TOLERANSI else naik_slot(m - TOLERANSI)
+
+
+def batas_deadline(d):
+    """(hari terakhir yang boleh diisi, menit selesai paling lambat di hari itu atau None)."""
+    if d.tempat == "kelas":
+        return d.tanggal - timedelta(days=1), None
+    jam_tenggat = d.jam or time(23, 59)
+    return d.tanggal, max(0, menit(jam_tenggat) - BATAS_SEBELUM_KUMPUL)
+
+
+def sebelum_batas(d, tanggal, selesai_menit):
+    akhir, jam_akhir = batas_deadline(d)
+    if tanggal > akhir:
+        return False
+    return not (tanggal == akhir and jam_akhir is not None and selesai_menit > jam_akhir)
+
+
+# ---------------------------------------------------------------------------
+# Inti greedy (fungsi murni, tanpa database)
+# ---------------------------------------------------------------------------
+
+def ukuran_blok(sisa):
+    """Ukuran blok berikutnya (menit) untuk sisa kerja `sisa`."""
+    if sisa <= BLOK_MAKS:
+        return sisa
+    blok = BLOK_IDEAL
+    if sisa - blok < BLOK_MIN:  # jangan sisakan potongan kecil
+        blok = sisa - BLOK_MIN
+    return blok
+
+
+def cari_slot(hari, durasi, selesai_maks=None):
+    """Menit mulai slot kosong pertama (kelipatan 30), atau None.
+
+    `hari`: {"buka": menit, "tutup": menit, "sibuk": [(mulai, selesai)]}
+    """
+    tutup = hari["tutup"] if selesai_maks is None else min(hari["tutup"], selesai_maks)
+    mulai = naik_slot(hari["buka"])
+    while mulai + durasi <= tutup:
+        bentrok = [s for m, s in hari["sibuk"] if mulai < s and m < mulai + durasi]
+        if not bentrok:
+            return mulai
+        mulai = naik_slot(max(bentrok))
+    return None
+
+
+def susun_greedy(tugas, hari):
+    """Menaruh blok persiapan.
+
+    tugas: list {"id", "sisa" (menit), "akhir" (date), "jam_akhir" (menit|None), "urutan" (tuple)}
+    hari : {date: {"kapasitas" (menit), "beban" (angka), "libur" (bool), "buka", "tutup",
+                   "sibuk": [(mulai, selesai)], "awal": bool (di dalam horizon)}}
+    Mengubah `hari` di tempat. Mengembalikan (daftar_sesi, {id: menit_kurang}).
+    """
+    hasil, kurang = [], {}
+    for t in sorted(tugas, key=lambda x: x["urutan"]):
+        sisa = t["sisa"]
+        dipakai = {}  # tanggal -> jumlah blok deadline ini
+        # Tahapan pelonggaran: horizon dulu, lalu seluruh rentang, lalu >1 blok per hari, lalu hari libur
+        tahapan = [(False, 1, True), (False, 1, False), (False, 99, False), (True, 1, False), (True, 99, False)]
+        for pakai_libur, maks_per_hari, hanya_awal in tahapan:
+            while sisa > 0:
+                kandidat = sorted(
+                    (tgl for tgl, h in hari.items()
+                     if tgl <= t["akhir"] and (pakai_libur or not h["libur"])
+                     and (h["awal"] or not hanya_awal) and dipakai.get(tgl, 0) < maks_per_hari),
+                    key=lambda tgl: (-hari[tgl]["kapasitas"], hari[tgl]["beban"], tgl),
+                )
+                minimal = min(BLOK_MIN, sisa)
+                pilihan = None
+                for tgl in kandidat:
+                    h = hari[tgl]
+                    durasi = min(ukuran_blok(sisa), turun_slot(h["kapasitas"]))
+                    selesai_maks = t["jam_akhir"] if tgl == t["akhir"] else None
+                    while durasi >= minimal and pilihan is None:
+                        mulai = cari_slot(h, durasi, selesai_maks)
+                        if mulai is not None:
+                            pilihan = (tgl, mulai, durasi)
+                        durasi -= SLOT
+                    if pilihan:
+                        break
+                if pilihan is None:
+                    break
+                tgl, mulai, durasi = pilihan
+                hari[tgl]["kapasitas"] -= durasi
+                hari[tgl]["sibuk"].append((mulai, mulai + durasi))
+                dipakai[tgl] = dipakai.get(tgl, 0) + 1
+                sisa -= durasi
+                hasil.append({"deadline_id": t["id"], "tanggal": tgl, "mulai": mulai,
+                              "selesai": mulai + durasi, "pelonggaran": hari[tgl]["libur"]})
+        if sisa > 0:
+            kurang[t["id"]] = sisa
+    return hasil, kurang
+
+
+# ---------------------------------------------------------------------------
+# Susun rencana dari database
+# ---------------------------------------------------------------------------
+
+def _profil(user_id):
+    profil = db.session.get(Profil, user_id)
+    if profil is None:
+        profil = Profil(id=user_id)
+        db.session.add(profil)
+        db.session.commit()
+    return profil
+
+
+def _jadwal_aktif(user_id):
+    return layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif(user_id), user_id)
+
+
+def susun_rencana(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, metode="greedy", sekarang=None):
+    """Menyusun ulang sesi berstatus 'rencana' yang tidak dikunci.
+
+    Mengembalikan {"sesi": [...], "kurang": [{"deadline_id", "kurang_jam"}], "metode": "greedy"}.
+    """
+    sekarang = sekarang or waktu.sekarang()
+    mulai = mulai or sekarang.date()
+    profil = _profil(user_id)
+    jadwal = _jadwal_aktif(user_id)
+    aktif = Deadline.query.filter(Deadline.user_id == user_id, Deadline.selesai.is_(False),
+                                  Deadline.tanggal >= mulai).all()
+    aktif_ids = {d.id for d in aktif}
+
+    # 1. Rapikan sesi lama
+    tetap = []  # sesi yang tidak boleh diubah, mulai dari `mulai`
+    lepas = {}  # sesi yang boleh disusun ulang: {(deadline, tanggal, mulai, selesai): baris}
+    for s in SesiPersiapan.query.filter_by(user_id=user_id).all():
+        if s.status == "terlewat":
+            continue
+        if s.status == "selesai":
+            if s.tanggal >= mulai:
+                tetap.append(s)
+            continue
+        if s.tanggal < mulai:
+            s.status = "terlewat"  # waktunya kembali ke sisa kerja
+            continue
+        sudah_mulai = s.tanggal == mulai and menit(s.jam_mulai) <= menit(sekarang.time())
+        masih_sah = s.deadline_id in aktif_ids and sebelum_batas(s.deadline, s.tanggal, menit(s.jam_selesai))
+        if masih_sah and (s.dikunci or sudah_mulai):
+            tetap.append(s)
+            continue
+        kunci = (s.deadline_id, s.tanggal, menit(s.jam_mulai), menit(s.jam_selesai))
+        if kunci in lepas:
+            db.session.delete(s)
+        else:
+            lepas[kunci] = s
+
+    # 2. Pekerjaan yang masih harus dijadwalkan
+    tugas = []
+    for d in aktif:
+        sudah_terpasang = sum(s.menit for s in tetap if s.deadline_id == d.id and s.status == "rencana")
+        sisa = max(0, bulatkan_kerja(estimasi.sisa_deadline(d)) - sudah_terpasang)
+        if sisa:
+            akhir, jam_akhir = batas_deadline(d)
+            tugas.append({"id": d.id, "sisa": naik_slot(sisa), "akhir": akhir, "jam_akhir": jam_akhir,
+                          "urutan": (d.tanggal, d.jam or time(23, 59), -d.bobot, d.id)})
+
+    # 3. Keadaan tiap hari
+    hari = {}
+    if tugas:
+        akhir_terjauh = max(t["akhir"] for t in tugas)
+        jumlah = min(HORIZON_MAKS, max(horizon, (akhir_terjauh - mulai).days + 1))
+        libur = profil.daftar_libur()
+        for i in range(jumlah):
+            tgl = mulai + timedelta(days=i)
+            kuliah = [j for j in jadwal if j.hari == tgl.weekday()]
+            jam_kuliah = layanan_jadwal.hitung_beban_dari_sesi(kuliah)["jam_kuliah"]
+            tetap_hari = [s for s in tetap if s.tanggal == tgl]
+            kapasitas = max(0.5, profil.maks_jam_belajar - 0.5 * jam_kuliah) * 60
+            kapasitas -= sum(s.menit for s in tetap_hari)
+            buka = menit(profil.jam_belajar_mulai)
+            if tgl == sekarang.date():
+                buka = max(buka, naik_slot(menit(sekarang.time()) + 1))
+            sibuk = [(menit(j.jam_mulai), menit(j.jam_selesai) + JEDA_SETELAH_KULIAH) for j in kuliah]
+            sibuk += [(menit(s.jam_mulai), menit(s.jam_selesai)) for s in tetap_hari]
+            hari[tgl] = {"kapasitas": max(0, kapasitas), "beban": jam_kuliah, "libur": tgl.weekday() in libur,
+                         "buka": buka, "tutup": menit(profil.jam_belajar_selesai), "sibuk": sibuk,
+                         "awal": i < horizon}
+
+    sesi, kurang = susun_greedy(tugas, hari)
+    # Sesi yang hasilnya sama persis mempertahankan barisnya, supaya id (dan UID .ics) tidak
+    # berganti setiap kali rencana disusun ulang
+    for s in sesi:
+        if lepas.pop((s["deadline_id"], s["tanggal"], s["mulai"], s["selesai"]), None) is None:
+            db.session.add(SesiPersiapan(user_id=user_id, deadline_id=s["deadline_id"], tanggal=s["tanggal"],
+                                         jam_mulai=jam(s["mulai"]), jam_selesai=jam(s["selesai"])))
+    for lama in lepas.values():
+        db.session.delete(lama)
+    profil.rencana_disusun = sekarang.date()
+    db.session.commit()
+    return {
+        "sesi": sesi,
+        "kurang": [{"deadline_id": i, "kurang_jam": m / 60} for i, m in kurang.items()],
+        "metode": "greedy",
+    }
+
+
+def susun_harian_jika_perlu(user_id=DEFAULT_USER_ID):
+    """Sekali sehari saat halaman pertama dibuka: tangani sesi yang terlewat."""
+    if _profil(user_id).rencana_disusun != waktu.hari_ini():
+        susun_rencana(user_id)
+
+
+# ---------------------------------------------------------------------------
+# Status deadline (dibaca dari rencana yang tersimpan)
+# ---------------------------------------------------------------------------
+
+def status_deadline(d, hari_ini=None, libur=frozenset()):
+    """{"kode", "kata", "keterangan", "sisa_jam", "kurang_jam"} untuk satu deadline."""
+    hari_ini = hari_ini or waktu.hari_ini()
+    if d.selesai:
+        return {"kode": "selesai", "kata": "Selesai", "keterangan": "", "sisa_jam": 0, "kurang_jam": 0}
+    sisa = bulatkan_kerja(estimasi.sisa_deadline(d))
+    if d.tanggal < hari_ini:
+        return {"kode": "kurang", "kata": "Lewat tenggat", "keterangan": "tandai selesai atau ubah tanggal",
+                "sisa_jam": sisa / 60, "kurang_jam": 0}
+    terencana = [s for s in d.sesi if s.status == "rencana" and s.tanggal >= hari_ini]
+    kurang = max(0, sisa - sum(s.menit for s in terencana))
+    angka = estimasi.angka
+    if kurang > 0:
+        return {"kode": "kurang", "kata": "Kurang waktu", "keterangan": f"kurang {angka(kurang / 60)} jam",
+                "sisa_jam": sisa / 60, "kurang_jam": kurang / 60}
+    if sisa == 0:
+        return {"kode": "aman", "kata": "Aman", "keterangan": "persiapan beres", "sisa_jam": 0, "kurang_jam": 0}
+    akhir, _ = batas_deadline(d)
+    mepet = (d.tanggal - hari_ini).days <= 2 or any(
+        s.tanggal == akhir or s.tanggal.weekday() in libur for s in terencana)
+    return {"kode": "mepet" if mepet else "aman", "kata": "Mepet" if mepet else "Aman",
+            "keterangan": f"sisa {angka(sisa / 60)} jam" if mepet else "tercicil rapi",
+            "sisa_jam": sisa / 60, "kurang_jam": 0}
+
+
+# ---------------------------------------------------------------------------
+# Perubahan sesi oleh pengguna (dipanggil sebelum susun ulang)
+# ---------------------------------------------------------------------------
+
+class SesiError(ValueError):
+    """Perubahan sesi tidak diizinkan; pesannya ditampilkan ke pengguna."""
+
+
+def tambah_waktu(d, menit_baru):
+    """Menghitung progres baru setelah `menit_baru` dikerjakan. Mengembalikan tambahan persen.
+
+    Dipanggil sebelum menit itu dicatat pada sesi.
+    """
+    terpakai = estimasi.menit_terpakai(d)
+    total = terpakai + estimasi.sisa_deadline(d) * 60
+    lama = d.progres
+    if total <= 0:
+        return 0
+    d.progres = min(100, max(lama, int((terpakai + menit_baru) / total * 100 + 0.5)))
+    return d.progres - lama
+
+
+def tandai_selesai(s, menit_realisasi=None):
+    if s.status == "selesai":
+        return
+    durasi = int(menit_realisasi or s.menit)
+    if not 1 <= durasi <= 12 * 60:
+        raise SesiError("Waktu realisasi harus antara 1 menit dan 12 jam.")
+    s.persen_tambah = tambah_waktu(s.deadline, durasi)
+    s.status = "selesai"
+    s.menit_realisasi = durasi
+
+
+def batalkan_selesai(s):
+    if s.status != "selesai":
+        return
+    s.deadline.progres = max(0, s.deadline.progres - (s.persen_tambah or 0))
+    s.status = "rencana"
+    s.menit_realisasi = s.persen_tambah = None
+    s.dikunci = True  # tetap di tempatnya setelah centang dibatalkan
+
+
+def pindahkan(s, tanggal, mulai, user_id=DEFAULT_USER_ID, hari_ini=None):
+    """Memindahkan sesi (drag & drop atau menu "Pindahkan"), lalu menguncinya."""
+    hari_ini = hari_ini or waktu.hari_ini()
+    if s.status != "rencana":
+        raise SesiError("Sesi yang sudah selesai tidak bisa dipindah.")
+    if tanggal < hari_ini:
+        raise SesiError("Tidak bisa dipindah ke hari yang sudah lewat.")
+    awal = menit(mulai)
+    akhir = awal + s.menit
+    if akhir > 24 * 60 - 1:
+        raise SesiError("Sesi jadi melewati tengah malam.")
+    if not sebelum_batas(s.deadline, tanggal, akhir):
+        batas = "sebelum hari H" if s.deadline.tempat == "kelas" else "paling lambat 1 jam sebelum tenggat"
+        raise SesiError(f"Persiapan {s.deadline.judul} harus {batas}.")
+    for j in _jadwal_aktif(user_id):
+        if j.hari == tanggal.weekday() and awal < menit(j.jam_selesai) and menit(j.jam_mulai) < akhir:
+            raise SesiError(f"Bentrok dengan kuliah {j.matkul}.")
+    lain = SesiPersiapan.query.filter(SesiPersiapan.user_id == user_id, SesiPersiapan.tanggal == tanggal,
+                                      SesiPersiapan.status != "terlewat", SesiPersiapan.id != s.id)
+    for x in lain:
+        # Sesi lain yang belum dikunci akan disusun ulang, jadi hanya yang tetap yang dianggap bentrok
+        if (x.dikunci or x.status == "selesai") and awal < menit(x.jam_selesai) and menit(x.jam_mulai) < akhir:
+            raise SesiError(f"Bentrok dengan sesi {x.deadline.judul}.")
+    s.tanggal, s.jam_mulai, s.jam_selesai = tanggal, jam(awal), jam(akhir)
+    s.dikunci = True
