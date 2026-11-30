@@ -1,17 +1,16 @@
 <div align="center">
 
-# SKSehat
+# <span style="color:#378ADD">Pra</span>kira
 
-**Asisten kesehatan untuk mahasiswa yang memprediksi stres sebelum terjadi.**
+**Lihat hari beratmu sebelum datang, lalu cicil dari sekarang.**
 
-Web app Flask + bot Telegram yang membaca jadwal kuliah, deadline, dan kebiasaan harian,
-lalu menyajikan prakiraan stres 7 hari ke depan layaknya prakiraan cuaca.
+Web app Flask untuk mahasiswa yang membaca jadwal kuliah dan deadline,
+lalu menyajikan prakiraan beban 7 hari ke depan layaknya prakiraan cuaca.
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-3.x-000000?logo=flask&logoColor=white)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-ML-F7931E?logo=scikitlearn&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-database-003B57?logo=sqlite&logoColor=white)
-![Telegram](https://img.shields.io/badge/Telegram-bot-26A5E4?logo=telegram&logoColor=white)
 
 </div>
 
@@ -19,64 +18,62 @@ lalu menyajikan prakiraan stres 7 hari ke depan layaknya prakiraan cuaca.
 
 ## Tentang
 
-Jadwal padat, kuliah pagi, deadline, dan ujian sering datang bersamaan. Jam tidur berkurang, olahraga terlupakan, dan stres baru terasa setelah terlanjur berat. Aplikasi pencatat kebiasaan pada umumnya hanya merekam data yang sudah lewat dan tidak mengenal ritme akademik.
+Kuliah pagi, praktikum, presentasi, dan tenggat laporan sering menumpuk di minggu yang sama. Biasanya beratnya baru terasa saat hari itu tiba, padahal tanda-tandanya sudah terlihat di jadwal sejak jauh hari.
 
-**SKSehat** melihat ke depan. Dengan menggabungkan beban akademik yang akan datang dan pola kebiasaan pribadi, SKSehat memperkirakan hari-hari berat sebelum terjadi, menjelaskan penyebabnya, dan memberi saran yang disesuaikan untuk setiap pengguna.
-
-Nama SKSehat berasal dari **SKS** (Satuan Kredit Semester) dan **sehat**: beban kuliah boleh berat, kesehatan tetap terjaga.
+**Prakira** melihat ke depan. Dari jadwal kuliah dan daftar deadline, Prakira menghitung beban setiap hari, menampilkannya sebagai cuaca, dan menjelaskan penyebabnya, supaya pekerjaan bisa dicicil sebelum hari berat datang. Check-in harian (tidur, stres, dan cerita singkat) melengkapi gambaran itu dengan pola pribadi.
 
 ## Fitur Utama
 
-### ⛅ Prakiraan Cuaca Mental
-Prakiraan stres 7 hari ke depan berbasis regresi linear personal. Model memadukan rata-rata tidur, olahraga, dan sentimen 3 hari terakhir dengan jam kuliah, kuliah pagi, dan beban deadline per tanggal. Setiap hari ditampilkan sebagai ☀️ Tenang, ⛅ Berawan, 🌧️ Hujan, atau ⛈️ Badai, lengkap dengan alasan utama dan simulasi *what-if* ("Kalau aku tidur 8 jam?").
+### ⛅ Prakiraan beban 7 hari
+Skor beban harian dihitung **berbasis aturan**, sehingga prakiraan langsung muncul begitu jadwal dan deadline diisi, tanpa perlu data historis:
 
-### 💬 Pencatatan lewat Percakapan
-Cukup bercerita dengan bahasa sehari-hari, misalnya *"semalem cuma tidur 4 jam, laporan numpuk"*. LLM mengekstrak tidur, air, olahraga, stres, dan pemicu menjadi data terstruktur, lalu backend memvalidasinya. Tersedia di web dan Telegram, dengan cadangan berbasis regex saat LLM tidak tersedia.
+```
+skor = jam_kuliah + jam_persiapan + 1,0 × kuliah_pagi + 1,0 × agenda_kelas + 0,5 × tekanan_deadline
+       (dibatasi 0–10)
+```
 
-### 📅 Impor Jadwal Kuliah
-Impor sekali per semester dari teks KRS/SIAKAD (diparsing LLM dengan pratinjau), file `.ics`, CSV/Excel, atau input manual. Jadwal diolah menjadi fitur beban harian: jam kuliah, jumlah mata kuliah, kuliah pagi, dan jeda terpanjang.
+| Skor | Cuaca |
+| --- | --- |
+| ≤ 4 | ☀️ Tenang |
+| ≤ 6 | ⛅ Berawan |
+| ≤ 8 | 🌧️ Hujan |
+| > 8 | ⛈️ Badai |
 
-### 🔍 Insight Personal
-- **Pemicu Stres:** kategori pemicu dari cerita harian beserta porsinya dan dampaknya terhadap stres.
-- **Sweet Spot:** regresi kuadrat untuk menemukan jam tidur dan menit olahraga dengan stres terendah bagi masing-masing pengguna.
-- **Pola Hari:** K-Means mengelompokkan hari menjadi *Hari Sehat*, *Kurang Istirahat*, dan *Kurang Aktif*.
-- **Prediksi Stres Harian:** regresi linear berganda dengan R², MAE, interpretasi koefisien, dan simulator.
+Setiap hari dilengkapi alasan singkat dari dua komponen terbesar, misalnya *"kuliah 7 jam + H-1 UTS Basis Data"*. Hari ⛈️ dalam tiga hari ke depan memunculkan peringatan di Beranda.
 
-### 📊 Dashboard & Rekomendasi
-Ringkasan hari ini, tren 7/30 hari, rata-rata stres per hari dalam seminggu, dan maksimal tiga rekomendasi harian berbasis aturan.
+### ✍️ Check-in harian
+Isi jam tidur dan tingkat stres, atau cukup bercerita dengan bahasa sehari-hari, misalnya *"semalem cuma tidur 4 jam, laporan numpuk"*. LLM mengekstrak tidur, olahraga, stres, dan pemicu menjadi data terstruktur, lalu backend memvalidasinya. Saat LLM tidak tersedia, cadangan berbasis regex tetap berjalan.
 
-### 🎁 SKSehat Wrapped
-Rekap mingguan naratif yang dapat diunduh sebagai gambar: total tidur, hari paling tenang dan paling berat, pemicu terbesar, serta perbandingan dengan minggu sebelumnya.
+### 📅 Jadwal kuliah dan deadline
+Impor jadwal sekali per semester dari teks KRS/SIAKAD (diparsing LLM dengan pratinjau), file `.ics`, CSV/Excel, atau input manual. Deadline dicatat dengan bobot ringan/sedang/berat.
 
-### 🤖 Bot Telegram
-Mencatat, bertanya, dan menerima notifikasi tanpa membuka web: check-in malam, prakiraan pagi, peringatan dini saat ada hari ⛈️, pengingat H-3 dan H-1 deadline, serta Wrapped setiap Minggu.
+### 🔍 Insight personal
+- **Pemicu stres:** kategori pemicu dari cerita check-in beserta porsi dan rata-rata stresnya.
+- **Sweet Spot tidur:** regresi kuadrat untuk menemukan lama tidur dengan stres terendah bagi masing-masing pengguna.
 
 ## Cara Kerja
 
 ```
- Browser ──┐                         ┌── services/ (LLM, sentimen, clustering,
-           ├──► Flask (routes) ──────┤             prediksi, insight, jadwal)
- Telegram ─┘    /api/bot/*           └── SQLite via SQLAlchemy
- (bot.py)       (token rahasia)                    │
-                                                   └── Groq API (gpt-oss-20b)
+ Browser ──► Flask (routes) ──┬── services/  beban, chatbot, jadwal,
+                              │              insight, prediksi, sentimen, llm
+                              └── SQLite via SQLAlchemy (skema dikelola Flask-Migrate)
+                                             │
+                                             └── Groq API (gpt-oss-20b)
 ```
 
-- Web dan bot memakai backend serta modul layanan yang sama, sehingga hasilnya selalu konsisten.
-- Bot berjalan sebagai proses terpisah dan berkomunikasi lewat endpoint `/api/bot/*` yang dilindungi token rahasia.
-- **Semua angka analisis dihitung oleh model sendiri** (scikit-learn). LLM hanya dipakai untuk mengekstrak teks dan menyusun kalimat jawaban.
-- Hasil analisis dihitung ulang dari data terbaru setiap kali dibutuhkan; hanya Wrapped yang disimpan agar rekap lama tidak berubah.
+- **Semua angka dihitung oleh kode sendiri.** LLM hanya dipakai untuk membaca teks (cerita check-in, teks KRS) dan menyusun kalimat.
+- Hasil prakiraan dan insight dihitung ulang dari data terbaru setiap kali halaman dibuka.
 
 ## Tech Stack
 
 | Lapisan | Teknologi |
 | --- | --- |
-| Backend | Python 3, Flask, Flask-SQLAlchemy |
+| Backend | Python 3, Flask, Flask-SQLAlchemy, Flask-Migrate |
 | Database | SQLite |
-| Machine learning | scikit-learn (K-Means, LinearRegression), pandas, NumPy |
-| Analisis sentimen | Leksikon InSet atau Naive Bayes bahasa Indonesia |
-| LLM | Groq API, `openai/gpt-oss-20b` (OpenAI-compatible, dapat diganti via `GROQ_MODEL`); cadangan lokal Ollama + Llama 3.2 3B |
-| Bot | python-telegram-bot + JobQueue |
-| Frontend | Jinja2, Bootstrap 5, JavaScript (fetch) |
+| Analisis | scikit-learn (LinearRegression), pandas, NumPy |
+| Sentimen | Leksikon bahasa Indonesia |
+| LLM | Groq API, `openai/gpt-oss-20b` (OpenAI-compatible, dapat diganti via `GROQ_MODEL`); cadangan lokal Ollama |
+| Frontend | Jinja2, Bootstrap 5, JavaScript (fetch), Tabler Icons |
 | Visualisasi | Chart.js |
 
 ## Memulai
@@ -85,14 +82,12 @@ Mencatat, bertanya, dan menerima notifikasi tanpa membuka web: check-in malam, p
 
 - Python 3.10+
 - API key [Groq](https://console.groq.com)
-- Token bot Telegram dari [@BotFather](https://t.me/BotFather) *(opsional, untuk fitur bot)*
-- [Ollama](https://ollama.com) dengan model `llama3.2:3b` *(opsional, cadangan LLM lokal)*
 
 ### Instalasi
 
 ```bash
-git clone <url-repo> sksehat
-cd sksehat
+git clone <url-repo> prakira
+cd prakira
 
 python -m venv venv
 # Windows (PowerShell)
@@ -111,106 +106,76 @@ Salin `.env.example` menjadi `.env`, lalu isi nilainya:
 cp .env.example .env        # Windows: copy .env.example .env
 ```
 
-```env
-# Kunci rahasia Flask untuk session dan form
-SECRET_KEY=ganti-dengan-string-acak
-
-# API key Groq untuk chatbot LLM
-GROQ_API_KEY=isi-api-key-groq
-# Opsional: ganti model Groq (default openai/gpt-oss-20b)
-# GROQ_MODEL=openai/gpt-oss-20b
-
-# Token bot Telegram dari @BotFather
-BOT_TOKEN=isi-token-bot-telegram
-
-# Token rahasia bersama antara bot dan Flask untuk endpoint /api/bot/*
-BOT_SECRET=ganti-dengan-string-acak-lain
-```
-
-String acak dapat dibuat dengan:
-
-```bash
-python -c "import secrets; print(secrets.token_hex(32))"
-```
+| Variabel | Keterangan |
+| --- | --- |
+| `SECRET_KEY` | Kunci rahasia Flask. Buat dengan `python -c "import secrets; print(secrets.token_hex(32))"` |
+| `GROQ_API_KEY` | API key Groq untuk membaca cerita check-in dan teks KRS |
+| `GROQ_MODEL` | Opsional, default `openai/gpt-oss-20b` |
 
 > `.env` berisi kredensial dan tidak boleh di-commit.
 
 ### Menjalankan
 
 ```bash
-flask init-db        # membuat tabel di sksehat.db
+flask init-db        # menjalankan migrasi dan membuat profil default
 python seed.py       # opsional: jadwal contoh, 60 hari catatan, dan 6 deadline
 flask run            # http://127.0.0.1:5000
 ```
 
-Untuk mengaktifkan bot, jalankan di terminal terpisah selagi aplikasi web berjalan:
+### Migrasi database
+
+Skema database dikelola dengan Flask-Migrate (Alembic). Setelah mengubah `models.py`:
 
 ```bash
-python bot/bot.py
+flask db migrate -m "keterangan perubahan"   # membuat file migrasi baru
+flask db upgrade                             # menerapkan migrasi ke database
 ```
 
-Kemudian buka **Profil → Hubungkan Telegram** dan kirim `/start <kode>` ke bot. Setelah tertaut, bot hanya melayani `chat_id` tersebut.
+## Halaman
 
-> Analisis membutuhkan data yang cukup: clustering minimal 14 hari, regresi dan prakiraan minimal 10 hari, Sweet Spot minimal 21 hari. Jalankan `seed.py` untuk mencoba semua fitur secara langsung.
-
-## Perintah Bot
-
-| Perintah | Fungsi |
-| --- | --- |
-| `/start <kode>` | Menautkan bot ke aplikasi |
-| `/catat` atau pesan bebas | Mencatat cerita harian |
-| `/jadwal` | Jadwal kuliah hari ini dan besok |
-| `/deadline <judul> <tgl> <bobot>` | Menambah deadline, contoh: `/deadline UTS Basis Data 25-11 3` |
-| `/prakiraan` | Prakiraan Cuaca Mental 7 hari |
-| `/ringkasan` | Ringkasan 7 hari terakhir |
-| `/saran` | Rekomendasi hari ini |
-| `/wrapped` | SKSehat Wrapped minggu ini |
+| Menu | URL | Isi |
+| --- | --- | --- |
+| Beranda | `/` | Peringatan, prakiraan 7 hari, check-in, ringkasan hari ini, tren tidur dan stres |
+| Rencana | `/rencana` | Jadwal kuliah mingguan, impor jadwal, deadline |
+| Insight | `/insight` | Pemicu stres dan Sweet Spot tidur |
+| Profil | `/profil` | Nama, jam pengingat, dan tema tampilan |
 
 ## Struktur Project
 
 ```
-sksehat/
-├── app.py                 # inisialisasi Flask, register blueprint
-├── config.py              # baca .env: SECRET_KEY, GROQ_API_KEY, BOT_TOKEN, BOT_SECRET
-├── models.py              # Profil, CatatanHarian, JadwalKuliah, Deadline, ChatHistory, Wrapped
+prakira/
+├── app.py                 # inisialisasi Flask, Flask-Migrate, perintah CLI
+├── config.py              # baca .env
+├── models.py              # Profil, CatatanHarian, JadwalKuliah, Deadline, ChatHistory
 ├── seed.py                # jadwal contoh + data dummy 60 hari + deadline
+├── migrations/            # riwayat skema database (Alembic)
 ├── routes/
-│   ├── profil.py          # profil, tautkan Telegram
-│   ├── main.py            # dashboard, chat, riwayat, jadwal, deadline, insight, wrapped
-│   └── api.py             # /api/* dan /api/bot/*
+│   ├── main.py            # beranda, rencana (jadwal + deadline), insight, riwayat
+│   ├── profil.py          # profil
+│   └── api.py             # endpoint JSON /api/*
 ├── services/
-│   ├── llm.py             # klien Groq (OpenAI-compatible), prompt ekstraksi
-│   ├── chatbot.py         # alur pesan, validasi JSON, cadangan regex
-│   ├── jadwal.py          # parsing KRS/.ics/CSV, hitung beban kuliah per tanggal
+│   ├── beban.py           # skor beban harian dan prakiraan cuaca
+│   ├── chatbot.py         # check-in: ekstraksi cerita, validasi, cadangan regex
+│   ├── llm.py             # klien Groq (OpenAI-compatible) dan prompt
+│   ├── jadwal.py          # parsing KRS/.ics/CSV, hitung jam kuliah per tanggal
 │   ├── sentimen.py        # skor sentimen cerita
-│   ├── clustering.py      # K-Means + pelabelan cluster
-│   ├── prediksi.py        # regresi harian + Prakiraan Cuaca Mental
-│   └── insight.py         # pemicu, Sweet Spot, rekomendasi, Wrapped
-├── bot/
-│   └── bot.py             # python-telegram-bot: perintah + JobQueue
-├── templates/             # base, dashboard, chat, riwayat, jadwal,
-│                          # deadline, insight, wrapped, profil
-├── static/
-│   ├── css/style.css
-│   └── js/ (dashboard.js, chat.js, jadwal.js, insight.js)
-├── .env                   # kunci rahasia, tidak di-commit
-└── requirements.txt       # flask, flask-sqlalchemy, scikit-learn, pandas, openai,
-                           # python-telegram-bot[job-queue], icalendar, python-dotenv
+│   ├── prediksi.py        # model personal stres (regresi linear)
+│   └── insight.py         # pemicu, Sweet Spot tidur, rekomendasi, data Beranda
+├── templates/
+└── static/
+    ├── css/style.css
+    └── js/ (dashboard.js, jadwal.js, insight.js, tema.js, ui.js)
 ```
 
 ## Referensi API
 
 | Endpoint | Method | Deskripsi |
 | --- | --- | --- |
-| `/api/chat` | POST | Mengirim pesan ke chatbot web |
+| `/api/checkin` | POST | Check-in: `{"tidur": 6, "stres": 7, "cerita": "..."}` (semua opsional, minimal satu) |
+| `/api/prakiraan` | GET | Prakiraan beban 7 hari beserta komponen skor dan peringatan |
+| `/api/data?range=7\|30` | GET | Ringkasan hari ini dan tren |
+| `/api/insight` | GET | Statistik pemicu (`?bulan=YYYY-MM` opsional) dan Sweet Spot tidur |
 | `/api/jadwal/parse` | POST | Parsing teks KRS menjadi pratinjau jadwal |
-| `/api/data?range=7\|30` | GET | Data ringkasan dan tren |
-| `/api/prakiraan` | GET | Prakiraan 7 hari; parameter `tidur` opsional untuk *what-if* |
-| `/api/analisis` | GET | Hasil clustering, koefisien regresi, R², MAE |
-| `/api/insight` | GET | Statistik pemicu dan kurva Sweet Spot |
-| `/api/bot/pesan` | POST | Pesan dari Telegram ke chatbot *(token bot)* |
-| `/api/bot/deadline` | POST | Menambah deadline dari bot *(token bot)* |
-| `/api/bot/ringkas/<jenis>` | GET | Jadwal, prakiraan, ringkasan, saran, atau Wrapped *(token bot)* |
 
 ## Catatan
 
@@ -219,4 +184,4 @@ sksehat/
 
 ## Disclaimer
 
-SKSehat **bukan alat diagnosis medis**. Prediksi dan saran hanya membantu mengenali pola kebiasaan pribadi. Jika stres terasa berat atau berkepanjangan, hubungi konselor kampus atau tenaga profesional.
+Prakira **bukan alat diagnosis medis**. Prakiraan dan saran hanya membantu mengenali pola beban dan kebiasaan pribadi. Jika stres terasa berat atau berkepanjangan, hubungi konselor kampus atau tenaga profesional.

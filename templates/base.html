@@ -3,39 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>{% block title %}SKSehat{% endblock %} · SKSehat</title>
+  <title>{% block title %}Prakira{% endblock %} · Prakira</title>
   <meta name="theme-color" content="#F4F8FC" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#071A2B" media="(prefers-color-scheme: dark)">
 
   {# Terapkan tema pilihan sebelum halaman digambar, supaya tidak berkedip #}
   <script>
     try {
-      var tema = localStorage.getItem("sks-tema");
+      var tema = localStorage.getItem("prakira-tema");
       if (tema === "light" || tema === "dark") document.documentElement.setAttribute("data-theme", tema);
     } catch (e) {}
   </script>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Caveat:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
   {% block head %}{% endblock %}
 </head>
 <body>
-{# Menu aktif mengikuti halaman induknya: Riwayat -> Beranda, Deadline -> Jadwal, Wrapped -> Insight #}
+{# Menu aktif mengikuti halaman induknya: Riwayat -> Beranda, Jadwal/Deadline -> Rencana #}
 {% set nav_ep = request.endpoint or '' %}
 {% if nav_ep.startswith('main.riwayat') or nav_ep == 'main.dashboard' %}{% set nav_aktif = 'beranda' %}
-{% elif nav_ep == 'main.chat' %}{% set nav_aktif = 'chat' %}
-{% elif nav_ep.startswith('main.jadwal') or nav_ep.startswith('main.deadline') %}{% set nav_aktif = 'jadwal' %}
-{% elif nav_ep in ('main.insight', 'main.wrapped') %}{% set nav_aktif = 'insight' %}
+{% elif nav_ep.startswith('main.jadwal') or nav_ep.startswith('main.deadline') %}{% set nav_aktif = 'rencana' %}
+{% elif nav_ep == 'main.insight' %}{% set nav_aktif = 'insight' %}
 {% elif nav_ep.startswith('profil.') %}{% set nav_aktif = 'profil' %}
 {% else %}{% set nav_aktif = '' %}{% endif %}
 {% set nav_menu = [
   ('beranda', 'main.dashboard', 'ti-home', 'Beranda'),
-  ('chat', 'main.chat', 'ti-message-circle', 'Chat'),
-  ('jadwal', 'main.jadwal', 'ti-calendar', 'Jadwal'),
+  ('rencana', 'main.jadwal', 'ti-calendar-event', 'Rencana'),
   ('insight', 'main.insight', 'ti-bulb', 'Insight'),
   ('profil', 'profil.profil', 'ti-user', 'Profil'),
 ] %}
@@ -43,8 +41,8 @@
 <div class="app">
   {# Sidebar (laptop) #}
   <aside class="sidebar" aria-label="Navigasi utama">
-    <a class="merek" href="{{ url_for('main.dashboard') }}" aria-label="SKSehat, ke Beranda">
-      <span class="merek-sk">SK</span>Sehat
+    <a class="merek" href="{{ url_for('main.dashboard') }}" aria-label="Prakira, ke Beranda">
+      <span class="merek-sk">Pra</span>kira
     </a>
     <nav class="nav-samping">
       {% for kunci, endpoint, ikon, label in nav_menu %}
@@ -63,8 +61,8 @@
   <div class="konten">
     {# Top bar (HP) #}
     <header class="topbar">
-      <a class="merek" href="{{ url_for('main.dashboard') }}" aria-label="SKSehat, ke Beranda">
-        <span class="merek-sk">SK</span>Sehat
+      <a class="merek" href="{{ url_for('main.dashboard') }}" aria-label="Prakira, ke Beranda">
+        <span class="merek-sk">Pra</span>kira
       </a>
       <button type="button" class="tombol-ikon" data-ganti-tema aria-label="Ganti mode gelap atau terang">
         <i class="ti ti-moon ikon" aria-hidden="true" data-ikon-tema></i>
@@ -90,7 +88,7 @@
 
       {% block catatan_kaki %}
       <footer class="catatan-kaki">
-        SKSehat bukan alat diagnosis medis. Jika stres terasa berat, hubungi konselor kampus atau tenaga profesional.
+        Prakira bukan alat diagnosis medis. Jika stres terasa berat, hubungi konselor kampus atau tenaga profesional.
       </footer>
       {% endblock %}
     </main>

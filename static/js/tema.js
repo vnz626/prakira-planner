@@ -8,7 +8,7 @@
   const media = window.matchMedia("(prefers-color-scheme: dark)");
 
   function pilihanTersimpan() {
-    try { return localStorage.getItem("sks-tema") || "auto"; } catch (e) { return "auto"; }
+    try { return localStorage.getItem("prakira-tema") || "auto"; } catch (e) { return "auto"; }
   }
 
   function temaSekarang() {
@@ -19,8 +19,8 @@
     if (pilihan === "light" || pilihan === "dark") akar.setAttribute("data-theme", pilihan);
     else akar.removeAttribute("data-theme");
     try {
-      if (pilihan === "auto") localStorage.removeItem("sks-tema");
-      else localStorage.setItem("sks-tema", pilihan);
+      if (pilihan === "auto") localStorage.removeItem("prakira-tema");
+      else localStorage.setItem("prakira-tema", pilihan);
     } catch (e) {}
     perbaruiTombol();
   }
