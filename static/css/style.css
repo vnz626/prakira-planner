@@ -955,6 +955,30 @@ details.terlipat[open] > summary { margin-bottom: var(--jarak-1); }
 .jarak-bawah { margin-bottom: var(--jarak-2); }
 .segmen button .ti { margin-right: 2px; }
 
+/* ---------- Beranda: hari ini dan check-in hibrida ---------- */
+.daftar-agenda { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.daftar-agenda li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 14px; border: 1px solid var(--garis); }
+.daftar-agenda .jam-hp { padding: 0; }
+.daftar-agenda .agenda-sesi { border: 1.5px solid var(--dl); background: var(--dl-bg); }
+.daftar-agenda .agenda-tenggat { border: 1.5px dashed var(--dl); }
+.agenda-isi { display: grid; }
+.agenda-isi span { font-size: var(--ukuran-kecil); color: var(--teks-pendukung); }
+.daftar-agenda li.selesai strong { text-decoration: line-through; }
+.form-hibrida .geser { display: block; max-width: none; margin-bottom: var(--jarak-1); }
+.form-hibrida .geser input, #baris-progres input { width: 100%; max-width: none; }
+.skala-stres { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; }
+.skala-stres button { min-width: 0; min-height: 40px; padding: 0; justify-content: center; font-size: var(--ukuran-kecil); }
+.skala-stres button[aria-pressed="true"] { background: var(--tombol-latar); color: var(--tombol-teks); border-color: var(--tombol-latar); }
+.form-hibrida textarea { min-height: 64px; }
+.kartu-konfirmasi { margin-bottom: var(--jarak-1); padding: 12px 14px; border-radius: 14px; border: 1.5px solid var(--hujan); }
+.kartu-konfirmasi p { margin: 0 0 8px; }
+
+/* ---------- Profil: hari libur ---------- */
+.pilihan-libur { display: flex; flex-wrap: wrap; gap: 6px; }
+.pilihan-libur legend { flex-basis: 100%; }
+.pil-centang span { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--garis-kuat); font-size: var(--ukuran-kecil); font-weight: 600; cursor: pointer; }
+.pil-centang input:checked + span { background: var(--tombol-latar); color: var(--tombol-teks); border-color: var(--tombol-latar); }
+
 /* =========================================================================
    Logo teks, ikon cuaca garis, Insight, Riwayat, Profil
    ========================================================================= */

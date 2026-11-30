@@ -15,6 +15,33 @@
     </label>
   </section>
 
+  {# ---------------- Jam belajar (dipakai penjadwal) ---------------- #}
+  <section class="kartu" aria-labelledby="judul-belajar" id="jam-belajar">
+    <h2 class="judul-kartu" id="judul-belajar">Jam belajar</h2>
+    <p class="teks-pendukung">Dipakai untuk menaruh sesi persiapan di Rencana.</p>
+    <label>Maksimal jam persiapan per hari
+      <input type="number" name="maks_jam_belajar" min="1" max="12" step="0.5" inputmode="decimal"
+             value="{{ form.get('maks_jam_belajar', '') }}" required>
+    </label>
+    <div class="form-baris">
+      <label>Paling pagi
+        <input type="time" name="jam_belajar_mulai" value="{{ form.get('jam_belajar_mulai', '') }}" required>
+      </label>
+      <label>Paling malam
+        <input type="time" name="jam_belajar_selesai" value="{{ form.get('jam_belajar_selesai', '') }}" required>
+      </label>
+    </div>
+    <fieldset class="pilihan-libur">
+      <legend>Hari libur belajar</legend>
+      {% for h in nama_hari %}
+        <label class="pil-centang">
+          <input type="checkbox" name="hari_libur" value="{{ loop.index0 }}" {{ 'checked' if loop.index0 in libur }}>
+          <span>{{ h[:3] }}</span>
+        </label>
+      {% endfor %}
+    </fieldset>
+  </section>
+
   {# ---------------- Pengingat bot ---------------- #}
   <section class="kartu" aria-labelledby="judul-pengingat">
     <h2 class="judul-kartu" id="judul-pengingat">Pengingat bot</h2>

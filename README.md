@@ -5,7 +5,7 @@
 **Lihat hari beratmu sebelum datang, lalu cicil dari sekarang.**
 
 Web app Flask untuk mahasiswa yang membaca jadwal kuliah dan deadline,
-lalu menyajikan prakiraan beban 7 hari ke depan layaknya prakiraan cuaca.
+menampilkan beban 7 hari ke depan layaknya prakiraan cuaca, lalu menyusun sesi persiapan.
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-3.x-000000?logo=flask&logoColor=white)
@@ -41,21 +41,31 @@ skor = jam_kuliah + jam_persiapan + 1,0 × kuliah_pagi + 1,0 × agenda_kelas + 0
 
 Setiap hari dilengkapi alasan singkat dari dua komponen terbesar, misalnya *"kuliah 7 jam + H-1 UTS Basis Data"*. Hari ⛈️ dalam tiga hari ke depan memunculkan peringatan di Beranda.
 
-### ✍️ Check-in harian
-Isi jam tidur dan tingkat stres, atau cukup bercerita dengan bahasa sehari-hari, misalnya *"semalem cuma tidur 4 jam, laporan numpuk"*. LLM mengekstrak tidur, olahraga, stres, dan pemicu menjadi data terstruktur, lalu backend memvalidasinya. Saat LLM tidak tersedia, cadangan berbasis regex tetap berjalan.
+### 🗓️ Rencana persiapan
+Setiap deadline dipecah menjadi sesi 60–120 menit dan ditaruh otomatis (metode *greedy*: tenggat terdekat dulu, di hari dengan sisa kapasitas terbesar):
 
-### 📅 Jadwal kuliah dan deadline
-Impor jadwal sekali per semester dari teks KRS/SIAKAD (diparsing LLM dengan pratinjau), file `.ics`, CSV/Excel, atau input manual. Deadline dicatat dengan bobot ringan/sedang/berat.
+- Agenda **di kelas** (presentasi, kuis, ujian) dipilih per pertemuan mata kuliah; persiapannya selesai paling lambat H-1. Tugas **dikumpulkan** selesai paling lambat 1 jam sebelum tenggat.
+- Kapasitas harian = maksimal jam belajar − 0,5 × jam kuliah (minimal 0,5 jam). Sesi tidak menabrak kuliah (jeda 30 menit), tetap di jendela jam belajar, dan tidak mengisi hari libur kecuali terpaksa.
+- Status deadline: **Aman**, **Mepet** (H-2 atau kurang, atau sesi menempel di hari terakhir/hari libur), **Kurang waktu**.
+- Estimasi jam: patokan jenis × bobot, bisa disesuaikan, lalu dikoreksi dari waktu nyata (butuh minimal 2 deadline selesai sejenis).
+- Sesi bisa digeser (drag & drop atau menu *Pindahkan ke…*), dikunci, dan dicentang selesai. Rencana disusun ulang saat data berubah dan sekali sehari untuk sesi yang terlewat.
+- Ekspor rencana ke `.ics`.
+
+### ✍️ Check-in hibrida
+Geser jam tidur, pilih stres 1–10, dan/atau bercerita, misalnya *"udah ngerjain laporan basdat 2 jam"*. LLM mengekstrak tidur, olahraga, stres, pemicu, dan progres deadline; backend memvalidasinya. Nama tugas dicocokkan ke deadline aktif (termasuk singkatan seperti *basdat*); kalau tidak yakin, aplikasi bertanya dulu. Saat LLM tidak tersedia, cadangan regex tetap berjalan.
+
+### 📅 Impor jadwal kuliah
+Dari foto atau PDF KRS, teks KRS yang ditempel, file `.ics`, CSV/Excel, atau input manual. Hasil baca foto dan teks tampil sebagai tabel yang bisa diedit; baris meragukan ditandai kuning. File diproses di memori (maksimal 10 MB) dan tidak disimpan. Foto dan teks dikirim ke Groq untuk dibaca.
 
 ### 🔍 Insight personal
-- **Pemicu stres:** kategori pemicu dari cerita check-in beserta porsi dan rata-rata stresnya.
+- **Pemicu stres:** kategori pemicu akademik dari cerita check-in beserta porsi dan rata-rata stresnya.
 - **Sweet Spot tidur:** regresi kuadrat untuk menemukan lama tidur dengan stres terendah bagi masing-masing pengguna.
 
 ## Cara Kerja
 
 ```
- Browser ──► Flask (routes) ──┬── services/  beban, chatbot, jadwal,
-                              │              insight, prediksi, sentimen, llm
+ Browser ──► Flask (routes) ──┬── services/  beban, penjadwal, ekstraksi,
+                              │              jadwal, insight, llm, ...
                               └── SQLite via SQLAlchemy (skema dikelola Flask-Migrate)
                                              │
                                              └── Groq API (gpt-oss-20b)
@@ -111,6 +121,7 @@ cp .env.example .env        # Windows: copy .env.example .env
 | `SECRET_KEY` | Kunci rahasia Flask. Buat dengan `python -c "import secrets; print(secrets.token_hex(32))"` |
 | `GROQ_API_KEY` | API key Groq untuk membaca cerita check-in dan teks KRS |
 | `GROQ_MODEL` | Opsional, default `openai/gpt-oss-20b` |
+| `GROQ_VISION_MODEL` | Opsional, model pembaca foto KRS, default `qwen/qwen3.8-27b` (daftar model Groq sering berganti) |
 
 > `.env` berisi kredensial dan tidak boleh di-commit.
 
@@ -118,7 +129,7 @@ cp .env.example .env        # Windows: copy .env.example .env
 
 ```bash
 flask init-db        # menjalankan migrasi dan membuat profil default
-python seed.py       # opsional: jadwal contoh, 60 hari catatan, dan 6 deadline
+python seed.py       # opsional, MENGHAPUS data lama: jadwal contoh, 60 hari catatan, 7 deadline
 flask run            # http://127.0.0.1:5000
 ```
 
@@ -135,10 +146,10 @@ flask db upgrade                             # menerapkan migrasi ke database
 
 | Menu | URL | Isi |
 | --- | --- | --- |
-| Beranda | `/` | Peringatan, prakiraan 7 hari, check-in, ringkasan hari ini, tren tidur dan stres |
-| Rencana | `/rencana` | Jadwal kuliah mingguan, impor jadwal, deadline |
+| Beranda | `/` | Peringatan, prakiraan 7 hari, kuliah dan checklist sesi hari ini, check-in, tren |
+| Rencana | `/rencana` | Deadline, jadwal, dan sesi persiapan dalam grid Minggu/Hari; impor jadwal; ekspor `.ics` |
 | Insight | `/insight` | Pemicu stres dan Sweet Spot tidur |
-| Profil | `/profil` | Nama, jam pengingat, dan tema tampilan |
+| Profil | `/profil` | Nama, jam belajar (maksimal per hari, jendela, hari libur), jam pengingat, tema |
 
 ## Struktur Project
 
@@ -146,16 +157,23 @@ flask db upgrade                             # menerapkan migrasi ke database
 prakira/
 ├── app.py                 # inisialisasi Flask, Flask-Migrate, perintah CLI
 ├── config.py              # baca .env
-├── models.py              # Profil, CatatanHarian, JadwalKuliah, Deadline, ChatHistory
-├── seed.py                # jadwal contoh + data dummy 60 hari + deadline
+├── models.py              # Profil, CatatanHarian, JadwalKuliah, Deadline, SesiPersiapan, ChatHistory
+├── seed.py                # jadwal contoh + data dummy 60 hari + deadline + sesi
 ├── migrations/            # riwayat skema database (Alembic)
 ├── routes/
-│   ├── main.py            # beranda, rencana (jadwal + deadline), insight, riwayat
+│   ├── main.py            # beranda, insight, riwayat check-in
+│   ├── rencana.py         # jadwal, deadline, ekspor .ics
 │   ├── profil.py          # profil
 │   └── api.py             # endpoint JSON /api/*
 ├── services/
 │   ├── beban.py           # skor beban harian dan prakiraan cuaca
-│   ├── chatbot.py         # check-in: ekstraksi cerita, validasi, cadangan regex
+│   ├── penjadwal.py       # penyusun sesi persiapan (greedy), pindah dan centang sesi
+│   ├── estimasi.py        # perkiraan jam persiapan dan sisa kerja
+│   ├── rencana.py         # data tampilan Rencana dan ekspor .ics
+│   ├── ekstraksi.py       # check-in: ekstraksi cerita, validasi, cadangan regex
+│   ├── progres.py         # pencocokan nama tugas dan pencatatan progres
+│   ├── impor_krs.py       # impor teks, foto, dan PDF KRS
+│   ├── waktu.py           # waktu lokal (WIB)
 │   ├── llm.py             # klien Groq (OpenAI-compatible) dan prompt
 │   ├── jadwal.py          # parsing KRS/.ics/CSV, hitung jam kuliah per tanggal
 │   ├── sentimen.py        # skor sentimen cerita
@@ -164,18 +182,22 @@ prakira/
 ├── templates/
 └── static/
     ├── css/style.css
-    └── js/ (dashboard.js, jadwal.js, insight.js, tema.js, ui.js)
+    └── js/ (dashboard.js, rencana.js, impor.js, insight.js, tema.js, ui.js)
 ```
 
 ## Referensi API
 
 | Endpoint | Method | Deskripsi |
 | --- | --- | --- |
-| `/api/checkin` | POST | Check-in: `{"tidur": 6, "stres": 7, "cerita": "..."}` (semua opsional, minimal satu) |
+| `/api/checkin` | POST | Check-in: `{"tidur": 6, "stres": 7, "sesi_selesai": [12], "cerita": "..."}` (minimal satu) |
+| `/api/checkin/progres` | POST | Konfirmasi progres yang ragu: `{"deadline_id": 3, "menit": 120}` |
+| `/api/sesi/<id>` | PATCH | Pindah (`tanggal`, `jam_mulai`), kunci (`dikunci`), atau centang (`selesai`) sesi |
+| `/api/pertemuan?jadwal_id=` | GET | Daftar tanggal pertemuan sebuah mata kuliah |
+| `/api/estimasi?jenis=&bobot=` | GET | Saran jam persiapan beserta asal angkanya |
 | `/api/prakiraan` | GET | Prakiraan beban 7 hari beserta komponen skor dan peringatan |
 | `/api/data?range=7\|30` | GET | Ringkasan hari ini dan tren |
 | `/api/insight` | GET | Statistik pemicu (`?bulan=YYYY-MM` opsional) dan Sweet Spot tidur |
-| `/api/jadwal/parse` | POST | Parsing teks KRS menjadi pratinjau jadwal |
+| `/api/jadwal/parse` | POST | Teks (JSON) atau foto/PDF (`multipart`, field `berkas`) menjadi pratinjau jadwal |
 
 ## Catatan
 

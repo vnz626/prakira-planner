@@ -4,6 +4,8 @@ Urutan penyedia:
 1. Groq API (default openai/gpt-oss-20b), format OpenAI-compatible, butuh GROQ_API_KEY.
 2. Cadangan lokal: Ollama (llama3.2:3b) di http://localhost:11434.
 
+Foto KRS dibaca model vision Groq (GROQ_VISION_MODEL), tanpa cadangan lokal.
+
 Model Llama 3.3 70B di rancangan awal sudah tidak tersedia di Groq, jadi diganti
 gpt-oss-20b (paling cepat dan tetap akurat untuk ekstraksi). Model bisa diganti
 lewat GROQ_MODEL di .env tanpa mengubah kode.
@@ -27,6 +29,9 @@ GROQ_MODEL_DEFAULT = "openai/gpt-oss-20b"
 
 # Model dan alamat bisa diatur lewat .env (opsional)
 GROQ_MODEL = os.getenv("GROQ_MODEL") or GROQ_MODEL_DEFAULT
+# Daftar model vision Groq sering berganti; cek di Groq Console lalu ganti lewat .env
+GROQ_VISION_MODEL_DEFAULT = "qwen/qwen3.8-27b"
+GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL") or GROQ_VISION_MODEL_DEFAULT
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
 
@@ -115,6 +120,35 @@ def chat_json(messages, **kwargs):
     return data, penyedia
 
 
+def vision_json(prompt, url_gambar, timeout=60, max_tokens=4096):
+    """Mengirim satu gambar (data URL) ke model vision Groq. Mengembalikan (dict, "groq")."""
+    kunci = _groq_api_key()
+    if not kunci:
+        raise LLMError("GROQ_API_KEY belum diisi")
+    client = OpenAI(api_key=kunci, base_url=GROQ_BASE_URL, max_retries=1)
+    try:
+        respons = client.chat.completions.create(
+            model=GROQ_VISION_MODEL,
+            messages=[{"role": "user", "content": [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": url_gambar}},
+            ]}],
+            temperature=0,
+            max_tokens=max_tokens,
+            response_format={"type": "json_object"},
+            timeout=timeout,
+        )
+        teks = (respons.choices[0].message.content or "").strip()
+    except Exception as e:  # koneksi, kuota, model tidak tersedia, dsb.
+        log.warning("Model vision gagal: %s", e)
+        raise LLMError(f"model vision tidak tersedia ({e.__class__.__name__})")
+    # Sebagian model menyertakan blok penalaran sebelum JSON
+    data = ambil_json(re.sub(r"<think>.*?</think>", "", teks, flags=re.DOTALL))
+    if not isinstance(data, dict):
+        raise LLMError("jawaban model vision harus berupa objek JSON")
+    return data, "groq"
+
+
 # ---------------------------------------------------------------------------
 # Prompt ekstraksi
 # ---------------------------------------------------------------------------
@@ -137,25 +171,39 @@ Aturan:
 - Balas hanya dengan JSON, tanpa penjelasan."""
 
 
+PROMPT_KRS_FOTO = PROMPT_KRS.replace(
+    "Pengguna menempelkan teks KRS atau jadwal dari SIAKAD\n(bisa berupa tabel yang disalin, daftar, atau teks berantakan).",
+    "Pengguna mengirim foto atau pindaian KRS/jadwal kuliah.",
+).replace("Ubah teks itu", "Ubah isi gambar itu").replace("di teks", "di gambar") + """
+- Jika sebuah isian tidak terbaca jelas, isi null (jangan menebak) dan tambahkan "ragu": true serta
+  "catatan": penjelasan singkat bahasa Indonesia, misalnya "jam mulai kurang jelas di foto".
+- Jika terbaca tetapi kamu tidak yakin, isi nilainya dan tetap tambahkan "ragu": true serta "catatan".
+- Abaikan nama, NIM, dan data pribadi lain di gambar."""
+
+
 KATEGORI_PEMICU = [
-    "tugas", "ujian", "dosen", "organisasi", "keuangan", "keluarga", "hubungan", "kesehatan", "lainnya",
+    "deadline", "ujian", "presentasi", "kuliah pagi", "praktikum", "organisasi", "kurang tidur", "lainnya",
 ]
 
 # Prompt dibuat ringkas: paket gratis Groq dibatasi token per menit,
 # jadi makin pendek prompt, makin banyak cerita yang bisa diproses.
 PROMPT_EKSTRAKSI = """Ubah cerita check-in mahasiswa (bahasa Indonesia santai) menjadi JSON persis:
-{"tidur":null,"olahraga":null,"stres":null,"pemicu":[],"balasan":null}
+{"tidur":null,"olahraga":null,"stres":null,"pemicu":[],"progres":[],"balasan":null}
 
 Angka diisi hanya jika disebut (jangan menebak):
 - tidur = lama tidur semalam (jam). Jika disebut jam tidur dan jam bangun, hitung selisihnya
   (tidur jam 1 bangun jam 6 = 5; tidur jam 5 pagi bangun jam 8 = 3).
 - olahraga = menit (1 jam = 60); stres = angka yang ditulis, apa adanya walau di luar 1-10.
-pemicu = penyebab beban yang disebut jelas, hanya dari: tugas, ujian, dosen, organisasi, keuangan, keluarga,
-hubungan, kesehatan, lainnya (laporan/praktikum = tugas; UTS/UAS/kuis = ujian; rapat/himpunan/UKM = organisasi;
-uang/kos = keuangan; pacar/teman = hubungan; sakit/kurang enak badan/pusing = kesehatan; masalah tanpa detail = lainnya).
+pemicu = penyebab beban yang disebut jelas, hanya dari: deadline, ujian, presentasi, kuliah pagi, praktikum,
+organisasi, kurang tidur, lainnya (laporan/tugas = deadline; UTS/UAS/kuis = ujian; rapat/himpunan/UKM =
+organisasi; begadang = kurang tidur; masalah lain = lainnya).
+progres = HANYA pekerjaan kuliah yang benar-benar sudah dikerjakan (bukan rencana atau keluhan), tiap item
+{"deadline":"nama tugasnya persis seperti disebut","menit":null,"persen":null}. menit = lama mengerjakan
+(2 jam = 120); persen = jika disebut sudah sekian persen. Contoh: "udah ngerjain laporan basdat 2 jam" =
+[{"deadline":"laporan basdat","menit":120,"persen":null}].
 balasan = 1 kalimat hangat yang menanggapi isi cerita secara spesifik, tanpa angka, tanpa menilai cukup/kurang,
 tanpa pertanyaan, tanpa diagnosis medis.
 
-Contoh: "semalem begadang ngerjain laporan, cuma tidur 4 jam"
-{"tidur":4,"olahraga":null,"stres":null,"pemicu":["tugas"],"balasan":"Begadang demi laporan itu melelahkan banget, semoga malam ini bisa tidur lebih awal."}
+Contoh: "semalem begadang ngerjain laporan basdat 2 jam, cuma tidur 4 jam"
+{"tidur":4,"olahraga":null,"stres":null,"pemicu":["deadline","kurang tidur"],"progres":[{"deadline":"laporan basdat","menit":120,"persen":null}],"balasan":"Begadang demi laporan itu melelahkan banget, semoga malam ini bisa tidur lebih awal."}
 Balas hanya JSON."""

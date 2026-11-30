@@ -7,8 +7,9 @@ from datetime import datetime
 
 from flask import Blueprint, jsonify, request
 
-from models import DEFAULT_USER_ID, SesiPersiapan, db
-from services import beban, chatbot, estimasi, insight, penjadwal, rencana, waktu
+from models import DEFAULT_USER_ID, Deadline, SesiPersiapan, db
+from services import beban, ekstraksi, estimasi, insight, penjadwal, progres, rencana, waktu
+from services import impor_krs
 from services import jadwal as layanan_jadwal
 from services.llm import LLMError
 
@@ -111,9 +112,13 @@ def ubah_sesi(id):
 @api_bp.route("/prakiraan")
 def prakiraan():
     """Prakiraan cuaca beban 7 hari mulai hari ini (berbasis aturan) dan peringatan dini."""
+    return jsonify(_prakiraan())
+
+
+def _prakiraan():
     hasil = beban.prakiraan_beban()
     hasil["peringatan"] = beban.peringatan_dini(hasil)
-    return jsonify(hasil)
+    return hasil
 
 
 def _angka_body(data, nama, bawah, atas):
@@ -136,49 +141,81 @@ def angka_teks(x):
 
 @api_bp.route("/checkin", methods=["POST"])
 def checkin():
-    """Check-in hibrida: isian cepat (tidur, stres) dan/atau cerita bebas.
+    """Check-in hibrida: isian cepat (tidur, stres, centang sesi) dan/atau cerita bebas.
 
-    Request : {"tidur": 6, "stres": 7, "cerita": "seharian ngerjain laporan"}
-    Response: {"balasan": "...", "tersimpan": {...}|null, "mode": "llm"|"regex"|"isian"|"aturan"}
+    Request : {"tidur": 6, "stres": 7, "sesi_selesai": [12], "cerita": "udah ngerjain laporan 2 jam"}
+    Response: {"balasan", "tersimpan", "ekstraksi", "konfirmasi", "prakiraan",
+               "mode": "llm"|"regex"|"isian"|"aturan"}
     """
     data = request.get_json(silent=True) or {}
     cerita = str(data.get("cerita") or "").strip()
-    if len(cerita) > chatbot.BATAS_PESAN:
-        return jsonify({"error": f"Cerita terlalu panjang (maksimal {chatbot.BATAS_PESAN} karakter)."}), 400
+    if len(cerita) > ekstraksi.BATAS_PESAN:
+        return jsonify({"error": f"Cerita terlalu panjang (maksimal {ekstraksi.BATAS_PESAN} karakter)."}), 400
     tidur, error = _angka_body(data, "tidur", 0, 24)
     if error:
         return jsonify({"error": error}), 400
     stres, error = _angka_body(data, "stres", 1, 10)
     if error:
         return jsonify({"error": error}), 400
-    if not cerita and tidur is None and stres is None:
+    sesi = data.get("sesi_selesai") or []
+    if not isinstance(sesi, list) or len(sesi) > 50 or not all(type(x) is int for x in sesi):
+        return jsonify({"error": "sesi_selesai harus berupa daftar id sesi."}), 400
+    if not cerita and tidur is None and stres is None and not sesi:
         return jsonify({"error": "Isi jam tidur, tingkat stres, atau ceritakan harimu dulu."}), 400
-    return jsonify(chatbot.proses_checkin(cerita=cerita, tidur=tidur, stres=stres, sumber="web"))
+    hasil = ekstraksi.proses_checkin(cerita=cerita, tidur=tidur, stres=stres, sesi_selesai=sesi, sumber="web")
+    hasil["prakiraan"] = _prakiraan()
+    return jsonify(hasil)
+
+
+@api_bp.route("/checkin/progres", methods=["POST"])
+def konfirmasi_progres():
+    """Jawaban "ya, ini untuk deadline itu": {"deadline_id": 3, "menit": 120, "persen": null}"""
+    data = request.get_json(silent=True) or {}
+    d = Deadline.query.filter_by(id=data.get("deadline_id") if type(data.get("deadline_id")) is int else 0,
+                                 user_id=DEFAULT_USER_ID, selesai=False).first()
+    item = progres.validasi_item({**data, "deadline": d.judul}) if d else None
+    if item is None:
+        return jsonify({"error": "Progres tidak bisa dicatat. Coba check-in lagi."}), 400
+    progres.catat_progres(d, item["menit"], item["persen"])
+    db.session.commit()
+    persen = d.progres
+    penjadwal.susun_rencana()
+    return jsonify({
+        "balasan": f"Progres {d.judul} dicatat ({progres.kalimat_tambahan(item['menit'], item['persen'])}), "
+                   f"sekarang {persen}%.",
+        "prakiraan": _prakiraan(),
+    })
 
 
 @api_bp.route("/jadwal/parse", methods=["POST"])
 def jadwal_parse():
-    """Teks KRS -> pratinjau jadwal (belum disimpan).
+    """Teks, foto, atau PDF KRS -> pratinjau jadwal (belum disimpan).
 
-    Request : {"teks": "<teks KRS yang ditempel>"}
-    Response: {"jadwal": [...], "errors": [...], "sumber": "groq"|"ollama"}
+    Request : JSON {"teks": "..."} atau multipart/form-data dengan field "berkas" (JPG/PNG/PDF)
+    Response: {"jadwal": [{"matkul", "hari", "jam_mulai", "jam_selesai", "ruang", "peringatan"}],
+               "cara": "teks"|"gambar", "sumber": "groq"|"ollama"}
     """
-    data = request.get_json(silent=True) or {}
-    teks = str(data.get("teks") or "").strip()
-    if not teks:
-        return jsonify({"error": "Tempel teks KRS dulu."}), 400
-    if len(teks) > layanan_jadwal.BATAS_TEKS_KRS:
-        return jsonify({"error": f"Teks terlalu panjang (maksimal {layanan_jadwal.BATAS_TEKS_KRS} karakter)."}), 400
-
+    berkas = request.files.get("berkas")
     try:
-        sesi, errors, sumber = layanan_jadwal.parse_krs(teks)
+        if berkas is not None:
+            baris, sumber, cara = impor_krs.dari_file(berkas.read())
+        else:
+            data = request.get_json(silent=True) or {}
+            teks = str(data.get("teks") or "").strip()
+            if not teks:
+                return jsonify({"error": "Tempel teks KRS dulu."}), 400
+            if len(teks) > layanan_jadwal.BATAS_TEKS_KRS:
+                return jsonify({"error": f"Teks terlalu panjang (maksimal {layanan_jadwal.BATAS_TEKS_KRS} karakter)."}), 400
+            baris, sumber = impor_krs.dari_teks(teks)
+            cara = "teks"
+    except impor_krs.ImporError as e:
+        return jsonify({"error": str(e)}), 400
     except LLMError:
-        return jsonify({
-            "error": "Asisten AI sedang tidak tersedia. Coba lagi nanti, atau impor dari file/input manual."
-        }), 503
+        pesan = (impor_krs.PESAN_GAGAL if berkas is not None
+                 else "Asisten AI sedang tidak tersedia. Coba lagi nanti, atau impor dari file/input manual.")
+        return jsonify({"error": pesan}), 503
 
-    return jsonify({
-        "jadwal": [layanan_jadwal.sesi_ke_json(s) for s in sesi],
-        "errors": errors,
-        "sumber": sumber,
-    })
+    if not baris:
+        pesan = impor_krs.PESAN_GAGAL if berkas is not None else "Tidak ada jadwal yang terbaca dari teks itu."
+        return jsonify({"error": pesan}), 422
+    return jsonify({"jadwal": baris, "cara": cara, "sumber": sumber})

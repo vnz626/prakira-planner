@@ -1,23 +1,21 @@
 """Ekstraksi cerita check-in Prakira (dipakai web, nanti juga bot Telegram).
 
 Alur untuk setiap cerita:
-1. Dibaca LLM menjadi JSON (tidur, olahraga, stres, pemicu, kalimat empati).
+1. Dibaca LLM menjadi JSON (tidur, olahraga, stres, pemicu, progres deadline, kalimat empati).
    Jika LLM gagal, dipakai cadangan regex supaya pencatatan tetap jalan.
 2. JSON divalidasi: angka harus dalam rentang wajar, pemicu harus kategori yang diizinkan.
 3. Disimpan ke catatan hari ini + skor sentimen cerita; balasan konfirmasi ditulis oleh kode.
+   Progres dicocokkan ke deadline aktif (services/progres.py); yang ragu minta konfirmasi.
 4. Cerita dan balasannya disimpan ke chat_history sebagai log check-in (jenis "catat").
-
-Catatan: modul ini diganti nama menjadi services/ekstraksi.py dan skemanya diperluas
-(progres deadline) di tahap check-in hibrida.
 """
 
 import logging
 import re
-from datetime import date, datetime
 
-from models import DEFAULT_USER_ID, CatatanHarian, ChatHistory, db
-from services import llm
+from models import DEFAULT_USER_ID, CatatanHarian, ChatHistory, SesiPersiapan, db
+from services import llm, penjadwal, progres
 from services.sentimen import label_sentimen, skor_sentimen
+from services import waktu
 
 log = logging.getLogger(__name__)
 
@@ -66,7 +64,7 @@ def _ke_angka(nilai):
 
 
 def catatan_hari_ini(user_id=DEFAULT_USER_ID, tanggal=None):
-    return CatatanHarian.query.filter_by(user_id=user_id, tanggal=tanggal or date.today()).first()
+    return CatatanHarian.query.filter_by(user_id=user_id, tanggal=tanggal or waktu.hari_ini()).first()
 
 
 # ---------------------------------------------------------------------------
@@ -77,7 +75,7 @@ def ekstrak_llm(cerita):
     data, _ = llm.chat_json(
         [{"role": "system", "content": llm.PROMPT_EKSTRAKSI}, {"role": "user", "content": f"Cerita: {cerita}"}],
         temperature=0,
-        max_tokens=400,
+        max_tokens=500,
         timeout=8,
         reasoning_effort="low",
         max_retries=0,  # gagal cepat -> cadangan regex
@@ -87,21 +85,46 @@ def ekstrak_llm(cerita):
 
 _KATA_OLAHRAGA = r"(?:olahraga|olah raga|jogging|joging|lari|gym|renang|sepeda|jalan kaki|senam|futsal|basket|badminton|bulutangkis|yoga|workout|push ?up)"
 _PEMICU_REGEX = {
-    "tugas": r"tugas|laporan|makalah|praktikum|deadline|skripsi|proyek|project",
+    "deadline": r"deadline|tenggat|tugas|laporan|makalah|proyek|project|skripsi",
     "ujian": r"ujian|\buts\b|\buas\b|kuis|quiz",
-    "dosen": r"dosen|asdos|asisten dosen",
+    "presentasi": r"presentasi|\bppt\b|sidang|seminar",
+    "kuliah pagi": r"kuliah pagi|kelas pagi|kuliah jam (?:6|7)\b",
+    "praktikum": r"praktikum|responsi|asdos|asisten dosen",
     "organisasi": r"organisasi|rapat|himpunan|\bukm\b|kepanitiaan|panitia|\bbem\b|proker",
-    "keuangan": r"uang|duit|bayar|\bkos\b|ukt|bokek|tagihan",
-    "keluarga": r"keluarga|orang ?tua|ortu|\bayah\b|\bibu\b|mama|papa|adik|kakak",
-    "hubungan": r"pacar|gebetan|\bteman\b|temen|sahabat|putus",
-    "kesehatan": r"sakit|demam|meriang|flu|pusing|maag|batuk|enak badan",
+    "kurang tidur": r"begadang|kurang tidur|ngantuk|nggak tidur|gak tidur|ga tidur|tidak tidur",
+    "lainnya": r"uang|duit|\bukt\b|bokek|keluarga|ortu|pacar|putus|sakit|demam|pusing|maag|enak badan",
 }
+
+# "udah ngerjain laporan basdat 2 jam", "nyicil tubes rpl 45 menit", "slide presentasi AI udah 60%"
+_KATA_KERJA = r"(?:ngerjain|ngerjakan|mengerjakan|kerjain|kerjakan|nyicil|nyicilin|mencicil|nugas|belajar|nyelesaiin|nyusun)"
+_POLA_PROGRES = re.compile(
+    _KATA_KERJA + r"\s+(?P<apa>[a-z0-9][a-z0-9 \-]{1,60}?)\s+(?:(?:selama|sekitar|kira-kira|udah|sudah|sampai|jadi)\s+)*"
+    r"(?P<angka>\d+(?:[.,]\d+)?)\s*(?P<satuan>jam|menit|%|persen)")
+_BELUM = re.compile(r"\b(mau|akan|harus|belum|rencana|besok|nanti|pengen|pingin)\b[^,.;]{0,15}$")
+
+
+def _progres_regex(teks):
+    hasil = []
+    for m in _POLA_PROGRES.finditer(teks):
+        if _BELUM.search(teks[: m.start()]):
+            continue  # rencana atau keluhan, belum dikerjakan
+        nilai = float(m.group("angka").replace(",", "."))
+        item = {"deadline": m.group("apa").strip(), "menit": None, "persen": None}
+        if m.group("satuan") == "jam":
+            item["menit"] = round(nilai * 60)
+        elif m.group("satuan") == "menit":
+            item["menit"] = round(nilai)
+        else:
+            item["persen"] = round(nilai)
+        hasil.append(item)
+    return hasil
 
 
 def ekstrak_regex(cerita):
     """Cadangan tanpa LLM: pola sederhana seperti 'tidur 7 jam', 'stres 6', 'lari 30 menit'."""
     t = cerita.lower()
-    hasil = {"tidur": None, "olahraga": None, "stres": None, "pemicu": [], "balasan": None}
+    hasil = {"tidur": None, "olahraga": None, "stres": None, "pemicu": [], "balasan": None,
+             "progres": _progres_regex(t)}
 
     # "tidur jam 1 ... bangun jam 6" -> lama tidur dihitung dari selisih jam
     m = re.search(r"tidur\s+(?:jam|pukul)\s*(\d{1,2})(?:[.:](\d{2}))?(\s*malam)?.{0,40}?"
@@ -141,6 +164,8 @@ def validasi_ekstraksi(hasil):
     Angka di luar rentang tidak dipakai dan dilaporkan.
     """
     data = {"balasan": hasil.get("balasan") if isinstance(hasil.get("balasan"), str) else None}
+    items = hasil.get("progres") if isinstance(hasil.get("progres"), list) else []
+    data["progres"] = [x for x in map(progres.validasi_item, items[:5]) if x]
     errors = []
     for kolom, (bawah, atas, satuan) in RENTANG.items():
         nilai = _ke_angka(hasil.get(kolom))
@@ -174,7 +199,7 @@ def simpan_catatan(data, cerita, user_id=DEFAULT_USER_ID, tanggal=None):
     pemicu digabung tanpa duplikat, lalu sentimen dihitung ulang dari seluruh cerita.
     Mengembalikan (catatan, perubahan, errors).
     """
-    tanggal = tanggal or date.today()
+    tanggal = tanggal or waktu.hari_ini()
     catatan = catatan_hari_ini(user_id, tanggal)
     if catatan is None:
         catatan = CatatanHarian(user_id=user_id, tanggal=tanggal, olahraga=0)
@@ -205,7 +230,7 @@ def simpan_catatan(data, cerita, user_id=DEFAULT_USER_ID, tanggal=None):
         catatan.cerita = f"{catatan.cerita} {cerita}".strip() if catatan.cerita else cerita
         catatan.sentimen = skor_sentimen(catatan.cerita)
         perubahan["sentimen"] = catatan.sentimen
-    catatan.updated_at = datetime.now()
+    catatan.updated_at = waktu.sekarang()
     db.session.commit()
     return catatan, perubahan, errors
 
@@ -222,6 +247,9 @@ def balasan_catat(perubahan, errors, cerita, empati=None):
         bagian.append(f"Olahraga {perubahan['olahraga']['total']} menit hari ini sudah tercatat.")
     if "stres" in perubahan:
         bagian.append(f"Stres {perubahan['stres']} tercatat.")
+    for p in perubahan.get("progres", []):
+        tambahan = progres.kalimat_tambahan(p["menit"], p["persen"])
+        bagian.append(f"Progres {p['judul']} dicatat ({tambahan}), sekarang {p['progres']}%.")
     if not bagian:
         label = label_sentimen(skor_sentimen(cerita)) if cerita else None
         if label == "negatif":
@@ -243,18 +271,35 @@ def simpan_riwayat(pesan, balasan, sumber, user_id=DEFAULT_USER_ID):
 # Alur utama check-in
 # ---------------------------------------------------------------------------
 
-def proses_checkin(cerita="", tidur=None, stres=None, sumber="web", user_id=DEFAULT_USER_ID):
-    """Menyimpan satu check-in: isian cepat (tidur, stres) dan/atau cerita bebas.
+def _centang_sesi(daftar_id, user_id):
+    """Menandai selesai sesi yang dicentang di check-in. Mengembalikan id yang berhasil."""
+    berhasil = []
+    for s in SesiPersiapan.query.filter(SesiPersiapan.user_id == user_id, SesiPersiapan.id.in_(daftar_id),
+                                        SesiPersiapan.status == "rencana",
+                                        SesiPersiapan.tanggal <= waktu.hari_ini()):
+        penjadwal.tandai_selesai(s)
+        berhasil.append(s.id)
+    db.session.flush()
+    return berhasil
+
+
+def proses_checkin(cerita="", tidur=None, stres=None, sesi_selesai=(), sumber="web", user_id=DEFAULT_USER_ID):
+    """Menyimpan satu check-in: isian cepat (tidur, stres, centang sesi) dan/atau cerita bebas.
 
     Isian cepat selalu menang atas angka yang terbaca dari cerita.
-    Mengembalikan {"balasan", "tersimpan", "mode"} dengan mode "llm", "regex", "isian", atau "aturan".
+    Mengembalikan {"balasan", "tersimpan", "ekstraksi", "konfirmasi", "mode"} dengan mode
+    "llm", "regex", "isian", atau "aturan".
     """
     cerita = (cerita or "").strip()[:BATAS_PESAN]
+
+    def jawab(balasan, mode, tersimpan=None, ekstraksi=None, konfirmasi=()):
+        return {"balasan": balasan, "tersimpan": tersimpan, "ekstraksi": ekstraksi,
+                "konfirmasi": list(konfirmasi), "mode": mode}
 
     # Pesan krisis dijawab langsung dengan arahan bantuan dan tidak diproses LLM
     if cerita and POLA_KRISIS.search(cerita):
         simpan_riwayat(cerita, BALASAN_KRISIS, sumber, user_id)
-        return {"balasan": BALASAN_KRISIS, "tersimpan": None, "mode": "aturan"}
+        return jawab(BALASAN_KRISIS, "aturan")
 
     mode = "isian"
     mentah = {}
@@ -272,13 +317,33 @@ def proses_checkin(cerita="", tidur=None, stres=None, sumber="web", user_id=DEFA
         mentah["stres"] = stres
 
     data, errors = validasi_ekstraksi(mentah)
-    ada_data = any(data.get(k) is not None for k in RENTANG) or bool(data["pemicu"])
-    if not cerita and not ada_data:
-        return {"balasan": " ".join(errors) or "Isi tidur, stres, atau ceritamu dulu ya.", "tersimpan": None, "mode": mode}
+    dicentang = _centang_sesi(list(sesi_selesai), user_id) if sesi_selesai else []
+    ada_data = (any(data.get(k) is not None for k in RENTANG) or bool(data["pemicu"]))
+    if not cerita and not ada_data and not dicentang:
+        db.session.rollback()
+        return jawab(" ".join(errors) or "Isi tidur, stres, atau ceritamu dulu ya.", mode)
 
-    _, tersimpan, err_simpan = simpan_catatan(data, cerita, user_id)
+    diterapkan, konfirmasi, tidak_ketemu = progres.proses_progres(data["progres"], set(dicentang), user_id)
+
+    tersimpan, err_simpan = {}, []
+    if cerita or ada_data:
+        _, tersimpan, err_simpan = simpan_catatan(data, cerita, user_id)
+    if diterapkan:
+        tersimpan["progres"] = diterapkan
+    if dicentang:
+        tersimpan["sesi_selesai"] = dicentang
+    db.session.commit()
+
     empati = data.get("balasan") if mode == "llm" else None
     balasan = balasan_catat(tersimpan, errors + err_simpan, cerita, empati)
+    if dicentang:
+        balasan += f" {len(dicentang)} sesi persiapan ditandai selesai."
+    for nama in tidak_ketemu:
+        balasan += f" Aku nggak nemu deadline aktif untuk \"{nama}\", jadi progresnya belum dicatat."
+    if konfirmasi:
+        balasan += " Ada progres yang perlu kamu pastikan dulu."
     if cerita:
         simpan_riwayat(cerita, balasan, sumber, user_id)
-    return {"balasan": balasan, "tersimpan": tersimpan, "mode": mode}
+    if diterapkan or dicentang:
+        penjadwal.susun_rencana(user_id)
+    return jawab(balasan, mode, tersimpan or None, data, konfirmasi)
