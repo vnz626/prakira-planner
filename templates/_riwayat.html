@@ -1,0 +1,54 @@
+{# Riwayat check-in: tidur, stres, dan hasil analisis cerita (suasana + pemicu). #}
+{% set BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'] %}
+{% set HARI = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'] %}
+{% macro nilai(x) -%}{% if x is none %}–{% else %}{{ x|string|replace('.0', '')|replace('.', ',') }}{% endif %}{%- endmacro %}
+
+<div class="kepala-kartu">
+  <p class="teks-pendukung">{{ riwayat|length }} hari tercatat</p>
+  <a class="tombol" href="{{ url_for('main.riwayat_tambah') }}"><i class="ti ti-plus ikon" aria-hidden="true"></i>Tambah catatan</a>
+</div>
+
+{% if riwayat %}
+  {% set ns = namespace(bulan=None) %}
+  <section class="kartu" aria-label="Riwayat check-in">
+    {% for r in riwayat %}
+      {% set c = r.catatan %}
+      {% set kunci_bulan = c.tanggal.strftime('%Y-%m') %}
+      {% if kunci_bulan != ns.bulan %}
+        <h2 class="pemisah-bulan">{{ BULAN[c.tanggal.month - 1] }} {{ c.tanggal.year }}</h2>
+        {% set ns.bulan = kunci_bulan %}
+      {% endif %}
+      <div class="baris-riwayat">
+        <span class="tanggal-catatan"><strong>{{ c.tanggal.day }}</strong> {{ HARI[c.tanggal.weekday()] }}</span>
+        <div class="isi-riwayat">
+          <div class="angka-riwayat">
+            <span><i class="ti ti-moon-stars" aria-hidden="true"></i>Tidur {{ nilai(c.tidur) }} jam</span>
+            <span class="{{ r.kelas_stres }}"><i class="ti ti-gauge" aria-hidden="true"></i>Stres {{ nilai(c.stres) }}/10</span>
+          </div>
+          {% if r.suasana or r.pemicu %}
+            <ul class="chip-penyebab" aria-label="Hasil analisis cerita">
+              {% if r.suasana %}<li class="suasana-{{ r.suasana }}">Suasana {{ r.suasana }}</li>{% endif %}
+              {% for p in r.pemicu %}<li>{{ p|capitalize }}</li>{% endfor %}
+            </ul>
+          {% endif %}
+          {% if c.cerita %}<details class="cerita-riwayat"><summary>Baca cerita</summary><p>{{ c.cerita }}</p></details>{% endif %}
+        </div>
+        <span class="aksi-ikon">
+          <a class="tombol tombol-ikon" href="{{ url_for('main.riwayat_edit', id=c.id) }}" aria-label="Edit catatan {{ c.tanggal.strftime('%d-%m-%Y') }}">
+            <i class="ti ti-pencil ikon" aria-hidden="true"></i>
+          </a>
+          <form method="post" action="{{ url_for('main.riwayat_hapus', id=c.id) }}" data-konfirmasi="Hapus catatan {{ c.tanggal.strftime('%d-%m-%Y') }}?">
+            <button type="submit" class="tombol-ikon tombol-bahaya" aria-label="Hapus catatan {{ c.tanggal.strftime('%d-%m-%Y') }}">
+              <i class="ti ti-trash ikon" aria-hidden="true"></i>
+            </button>
+          </form>
+        </span>
+      </div>
+    {% endfor %}
+  </section>
+{% else %}
+  <div class="kartu kosong">
+    <p><strong>Belum ada catatan.</strong></p>
+    <p class="teks-pendukung">Check-in dari Beranda, atau tambah catatan manual.</p>
+  </div>
+{% endif %}

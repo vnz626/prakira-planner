@@ -5,14 +5,38 @@
 {% macro label_hari(h, loop) -%}
   {%- if loop.index0 == 0 %}Hari ini{% elif loop.index0 == 1 %}Besok{% else %}{{ h.hari[:3] }}, {{ h.tanggal[8:10]|int }}{% endif -%}
 {%- endmacro %}
+{% macro angka(x) -%}{{ x|string|replace('.0', '')|replace('.', ',') }}{%- endmacro %}
 
 {% block content %}
 <h1>Hai, {{ nama }}</h1>
+<span id="tautan-prakiraan" data-url="{{ url_for('api.prakiraan') }}" hidden></span>
+
+{# ---------------- Check-in: selalu terlihat tanpa menggulir ---------------- #}
+<div id="bilah-checkin">
+  <section class="bilah-checkin {{ 'sudah' if sudah_checkin }}" aria-labelledby="judul-checkin">
+    <span class="bilah-ikon" aria-hidden="true"><i class="ti {{ 'ti-circle-check' if sudah_checkin else 'ti-message-circle' }}"></i></span>
+    <div class="bilah-teks">
+      <h2 id="judul-checkin">{{ 'Sudah check-in hari ini' if sudah_checkin else 'Gimana harimu?' }}</h2>
+      <p>
+        {% if sudah_checkin %}
+          {% set bagian = [] %}
+          {% if catatan.tidur is not none %}{% set _ = bagian.append('tidur ' ~ angka(catatan.tidur) ~ ' jam') %}{% endif %}
+          {% if catatan.stres is not none %}{% set _ = bagian.append('stres ' ~ catatan.stres ~ '/10') %}{% endif %}
+          {{ (bagian|join(' · ')) or 'cerita sudah tersimpan' }}. {{ saran }}
+        {% else %}
+          Belum check-in. Isinya sekitar 10 detik, paling pas malam hari.
+        {% endif %}
+      </p>
+    </div>
+    <button type="button" class="{{ '' if sudah_checkin else 'tombol-utama' }}" data-buka-dialog="dialog-checkin">
+      {{ 'Tambah cerita' if sudah_checkin else 'Check-in' }}
+    </button>
+  </section>
+</div>
 
 {# ---------------- Peringatan: deadline kurang waktu dan hari Badai ---------------- #}
-<span id="tautan-prakiraan" data-url="{{ url_for('api.prakiraan') }}" hidden></span>
 <div id="peringatan-beranda">
-  {% for p in peringatan[:3] %}
+  {% for p in peringatan[:2] %}
     <div class="spanduk" role="status">
       {{ ikon_cuaca('badai', 24) }}
       <p>{{ p.teks }}</p>
@@ -21,10 +45,9 @@
   {% endfor %}
 </div>
 
-{# ---------------- 1. Prakiraan cuaca beban (fokus utama) ---------------- #}
+{# ---------------- Prakiraan cuaca beban ---------------- #}
 <section class="kartu" aria-labelledby="judul-prakiraan">
   <h2 class="judul-kartu" id="judul-prakiraan">Prakiraan 7 hari</h2>
-
   {% if prakiraan.ada_data %}
     <div class="deret-cuaca" id="deret-cuaca">
       {% for h in prakiraan.hari %}
@@ -34,13 +57,11 @@
           <span class="hari-ikon">{{ ikon_cuaca(h.cuaca_kunci, 36) }}</span>
           <span class="cuaca-angka" data-skor>{{ h.skor|string|replace('.', ',') }}</span>
           <span class="cuaca-kata" data-kata>{{ h.cuaca_nama }}</span>
-          <span class="hari-alasan" data-alasan>{{ h.alasan }}</span>
         </button>
       {% endfor %}
     </div>
-
-    {# Rincian hari yang dipilih (diisi dashboard.js dari data di bawah) #}
-    <div class="detail-hari" id="detail-hari" aria-live="polite"></div>
+    {# Rincian singkat hari yang dipilih (diisi dashboard.js) #}
+    <div class="rincian-hari" id="detail-hari" aria-live="polite"></div>
     <script type="application/json" id="data-prakiraan">{{ prakiraan|tojson }}</script>
     {{ template_ikon_cuaca(36) }}
   {% else %}
@@ -49,12 +70,13 @@
   {% endif %}
 </section>
 
-{# ---------------- 2. Hari ini: kuliah dan checklist sesi persiapan ---------------- #}
+{# ---------------- Hari ini: kuliah dan checklist sesi persiapan ---------------- #}
 <section class="kartu" aria-labelledby="judul-agenda">
   <div class="kepala-kartu">
     <h2 class="judul-kartu" id="judul-agenda">Hari ini</h2>
     <a href="{{ url_for('rencana.halaman') }}">Buka Rencana</a>
   </div>
+  <p class="catatan-kecil" id="pesan-sesi" role="status" hidden></p>
   <div id="agenda-hari-ini" data-url-sesi="{{ url_for('api.ubah_sesi', id=0) }}">
     {% if kegiatan %}
       <ul class="daftar-agenda">
@@ -78,77 +100,42 @@
   </div>
 </section>
 
-{# ---------------- 3. Check-in hibrida ---------------- #}
-<section class="kartu" aria-labelledby="judul-checkin">
-  <h2 class="judul-kartu" id="judul-checkin">Gimana harimu?</h2>
-  <p class="gelembung" id="balasan-checkin" aria-live="polite">{{ data.rekomendasi[0] }}</p>
-  <div id="konfirmasi-progres" data-url="{{ url_for('api.konfirmasi_progres') }}"></div>
-  <form class="form-hibrida" id="form-checkin" data-url="{{ url_for('api.checkin') }}" data-url-data="{{ url_for('api.data') }}" novalidate>
-    <label class="geser">
-      <span>Tidur semalam: <output id="nilai-tidur">belum diisi</output></span>
-      <input type="range" id="isian-tidur" min="0" max="12" step="0.5" value="7">
-    </label>
-    <fieldset>
-      <legend>Stres hari ini (1 santai, 10 berat)</legend>
-      <div class="skala-stres">
-        {% for n in range(1, 11) %}
-          <button type="button" data-stres="{{ n }}" aria-pressed="false">{{ n }}</button>
-        {% endfor %}
-      </div>
-    </fieldset>
-    <label for="input-checkin">Cerita (opsional)
-      <textarea id="input-checkin" rows="2" maxlength="1000" placeholder="udah ngerjain laporan basdat 2 jam, agak capek..."></textarea>
-    </label>
-    <div class="aksi-form">
-      <button type="submit" class="tombol-utama" id="tombol-checkin"><i class="ti ti-check ikon" aria-hidden="true"></i>Simpan check-in</button>
+{# ---------------- Dialog check-in ---------------- #}
+<dialog class="lembar" id="dialog-checkin" aria-labelledby="judul-form-checkin">
+  <div class="lembar-pegangan" aria-hidden="true"></div>
+  <div class="lembar-isi">
+    <div class="lembar-kepala">
+      <h2 class="judul-kartu" id="judul-form-checkin">Gimana harimu?</h2>
+      <button type="button" class="tombol-ikon" data-tutup-dialog aria-label="Tutup"><i class="ti ti-x ikon" aria-hidden="true"></i></button>
     </div>
-  </form>
-</section>
-
-{# ---------------- 4. Ringkasan catatan ---------------- #}
-{% set k = data.hari_ini %}
-<section class="kartu" aria-labelledby="judul-hari-ini">
-  <div class="kepala-kartu">
-    <h2 class="judul-kartu" id="judul-hari-ini">Catatan hari ini</h2>
-    <a href="{{ url_for('main.riwayat') }}">Riwayat</a>
-  </div>
-  <div class="ringkasan-hari" id="ringkasan-hari">
-    {% for kolom, ikon, satuan, label in [
-        ('tidur', 'ti-moon-stars', 'jam', 'Tidur'),
-        ('olahraga', 'ti-run', 'menit', 'Olahraga')] %}
-      {% set item = k[kolom] %}
-      {% set kosong = not k.ada_catatan or item.nilai is none %}
-      <div class="ringkas status-{{ item.status or 'kosong' }}" data-kolom="{{ kolom }}">
-        <i class="ti {{ ikon }} ikon" aria-hidden="true"></i>
-        <span class="sembunyi-visual">{{ label }}:</span>
-        <span><span class="angka-utama" data-nilai>{{ '–' if kosong else (item.nilai|string|replace('.0', '')|replace('.', ',')) }}</span><span class="ringkas-satuan" data-satuan {% if kosong %}hidden{% endif %}>{{ satuan }}</span></span>
-        <span class="ringkas-status" data-kata>{{ label }} · {{ 'belum dicatat' if kosong else item.kata }}</span>
+    <p class="gelembung" id="balasan-checkin" aria-live="polite" hidden></p>
+    <div id="konfirmasi-progres" data-url="{{ url_for('api.konfirmasi_progres') }}"></div>
+    <form class="form-hibrida" id="form-checkin" data-url="{{ url_for('api.checkin') }}" novalidate>
+      <label class="geser">
+        <span>Tidur tadi malam: <output id="nilai-tidur">belum diisi</output></span>
+        <input type="range" id="isian-tidur" min="0" max="12" step="0.5" value="7">
+      </label>
+      <fieldset>
+        <legend>Stres hari ini (1 santai, 10 berat)</legend>
+        <div class="skala-stres">
+          {% for n in range(1, 11) %}
+            <button type="button" data-stres="{{ n }}" aria-pressed="false">{{ n }}</button>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <label for="input-checkin">Cerita (opsional)
+        <textarea id="input-checkin" rows="2" maxlength="1000" placeholder="udah ngerjain laporan basdat 2 jam, agak capek..."></textarea>
+      </label>
+      <p class="catatan-kecil">Bisa diisi kapan saja dan lebih dari sekali: angka terbaru yang dipakai, cerita ditambahkan. Tidak perlu menunggu semua jadwal selesai.</p>
+      <div class="aksi-form">
+        <button type="submit" class="tombol-utama" id="tombol-checkin"><i class="ti ti-check ikon" aria-hidden="true"></i>Simpan check-in</button>
+        <button type="button" data-tutup-dialog>Tutup</button>
       </div>
-    {% endfor %}
+    </form>
   </div>
-</section>
-
-{# ---------------- 5. Grafik tren ---------------- #}
-<section class="kartu" aria-labelledby="judul-tren">
-  <div class="kepala-kartu">
-    <h2 class="judul-kartu" id="judul-tren">Tren</h2>
-    <div class="pilihan-rentang" role="group" aria-label="Rentang grafik">
-      <button type="button" data-rentang="7" aria-pressed="true">7 hari</button>
-      <button type="button" data-rentang="30" aria-pressed="false">30 hari</button>
-    </div>
-  </div>
-  <div class="legenda" aria-hidden="true">
-    <span><i class="legenda-tidur"></i>Tidur (jam)</span>
-    <span><i class="legenda-stres"></i>Stres (1-10)</span>
-  </div>
-  <div class="wadah-grafik">
-    <canvas id="grafik-tren" role="img" aria-label="Grafik tidur dan stres harian"></canvas>
-  </div>
-  <script type="application/json" id="data-tren">{{ data.tren|tojson }}</script>
-</section>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 {% endblock %}

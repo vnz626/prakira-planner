@@ -1,0 +1,20 @@
+{# "Simpan ke": jadwal baru bernama, atau jadwal yang sudah ada. Butuh `pilihan` (nilai awal) dan `isian`. #}
+<div class="tujuan-jadwal">
+  <label>Simpan ke
+    <select name="tujuan">
+      <option value="baru">+ Jadwal baru</option>
+      {% for s in semua_semester %}
+        <option value="ada:{{ s or '' }}" {{ 'selected' if pilihan == 'ada:' ~ (s or '') }}>{{ s or 'Tanpa nama' }}{{ ' (dipakai)' if s == semester_aktif }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label data-untuk="baru">Nama jadwal baru
+    <input type="text" name="semester" maxlength="20" placeholder="Genap 2026/2027" value="{{ isian.get('semester', '') }}">
+  </label>
+  {% if boleh_ganti %}
+    <label class="centang-baris" data-untuk="ada">
+      <input type="checkbox" name="ganti" value="1" {{ 'checked' if isian.get('ganti') == '1' }}>
+      <span>Ganti isinya (mata kuliah lama di jadwal ini dihapus)</span>
+    </label>
+  {% endif %}
+</div>

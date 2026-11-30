@@ -8,11 +8,11 @@
 {# Satu blok di grid waktu (kuliah, sesi persiapan, atau garis tenggat) #}
 {% macro blok(b) %}
   {% if b.tipe == 'kuliah' %}
-    <button type="button" class="blok blok-kuliah {{ 'blok-agenda dl-' ~ b.agenda.warna if b.agenda }}"
+    <button type="button" class="blok blok-kuliah {{ 'lewat' if b.lewat }} {{ 'blok-agenda dl-' ~ b.agenda.warna if b.agenda }}"
             style="top: {{ b.top }}px; height: {{ b.tinggi }}px"
             {% if b.agenda %}data-dl="{{ b.agenda.id }}"{% endif %}
             data-jadwal-id="{{ b.id }}" data-jadwal='{{ b.form|tojson }}'
-            aria-label="Kuliah {{ b.label }} {{ b.sub }}{{ ', ' ~ b.agenda.kata ~ ' ' ~ b.agenda.judul if b.agenda }}. Edit jadwal">
+            aria-label="Kuliah {{ b.label }} {{ b.sub }}{{ ', sudah lewat' if b.lewat }}{{ ', ' ~ b.agenda.kata ~ ' ' ~ b.agenda.judul if b.agenda }}. Edit jadwal">
       {% if b.agenda %}<span class="blok-bendera"><i class="ti ti-flag" aria-hidden="true"></i>{{ b.agenda.kata }}</span>{% endif %}
       <strong>{{ b.label }}</strong>
       <span class="blok-sub">{{ b.sub }}</span>
@@ -55,25 +55,35 @@
       <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
       <button type="submit"><i class="ti ti-refresh ikon" aria-hidden="true"></i>Susun ulang</button>
     </form>
-    <a class="tombol hanya-laptop" href="{{ url_for('rencana.ekspor') }}"><i class="ti ti-download ikon" aria-hidden="true"></i>Ekspor .ics</a>
     <button type="button" data-buka-dialog="dialog-impor" aria-label="Impor jadwal">
       <i class="ti ti-upload ikon" aria-hidden="true"></i><span class="hanya-laptop">Impor jadwal</span>
     </button>
     <button type="button" class="tombol-utama hanya-laptop" data-deadline-baru>
       <i class="ti ti-plus ikon" aria-hidden="true"></i>Deadline
     </button>
-    <details class="menu-lain hanya-hp">
-      <summary aria-label="Menu lain"><i class="ti ti-dots ikon" aria-hidden="true"></i></summary>
-      <div class="menu-lain-isi">
-        <form method="post" action="{{ url_for('rencana.susun') }}">
-          <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
-          <button type="submit" class="tombol-teks"><i class="ti ti-refresh ikon" aria-hidden="true"></i>Susun ulang</button>
-        </form>
-        <a href="{{ url_for('rencana.ekspor') }}"><i class="ti ti-download ikon" aria-hidden="true"></i>Ekspor .ics</a>
-      </div>
-    </details>
+    <form method="post" action="{{ url_for('rencana.susun') }}" class="hanya-hp">
+      <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
+      <button type="submit" aria-label="Susun ulang rencana"><i class="ti ti-refresh ikon" aria-hidden="true"></i></button>
+    </form>
   </div>
 </header>
+
+{# ---------------- Jadwal kuliah yang dipakai ---------------- #}
+{% if semua_semester %}
+  <div class="pilih-jadwal">
+    <form method="post" action="{{ url_for('rencana.jadwal_aktifkan') }}">
+      <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
+      <label for="jadwal-dipakai">Jadwal kuliah</label>
+      <select id="jadwal-dipakai" name="nama" data-kirim-otomatis>
+        {% for s in semua_semester %}
+          <option value="{{ s or '' }}" {{ 'selected' if s == semester_aktif }}>{{ s or 'Tanpa nama' }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button type="submit">Pakai</button></noscript>
+    </form>
+    <button type="button" class="tombol-teks" data-buka-dialog="dialog-kelola"><i class="ti ti-settings ikon" aria-hidden="true"></i>Kelola</button>
+  </div>
+{% endif %}
 
 {# ---------------- Peringatan ---------------- #}
 {% for p in peringatan[:3] %}
@@ -129,6 +139,7 @@
     <div class="papan-alat hanya-laptop">
       <div class="legenda-papan" aria-hidden="true">
         <span><i class="l-kuliah"></i>Kuliah</span>
+        <span><i class="l-lewat"></i>Kuliah lewat</span>
         <span><i class="l-agenda dl-0"></i>Agenda di kelas</span>
         <span><i class="l-sesi dl-0"></i>Sesi persiapan</span>
         <span><i class="l-tenggat"></i>Tenggat kumpul</span>
@@ -184,6 +195,7 @@
             <div><b>{{ h.jam_persiapan_teks }}</b><span>jam persiapan</span></div>
           </div>
           <p>{{ h.saran }}</p>
+          {% if h.stres is not none %}<span class="teks-pendukung">Dari polamu, hari seperti ini biasanya stres {{ h.stres|round|int }}/10.</span>{% endif %}
         </aside>
       {% endfor %}
     </div>
@@ -199,7 +211,7 @@
           <div class="baris-hp" {% if b.deadline_id is defined %}data-dl="{{ b.deadline_id }}"{% elif b.agenda %}data-dl="{{ b.agenda.id }}"{% endif %}>
             <span class="jam-hp">{{ b.mulai.strftime('%H.%M') }}</span>
             {% if b.tipe == 'kuliah' %}
-              <button type="button" class="isi-hp blok-kuliah {{ 'blok-agenda dl-' ~ b.agenda.warna if b.agenda }}" data-jadwal-id="{{ b.id }}" data-jadwal='{{ b.form|tojson }}'>
+              <button type="button" class="isi-hp blok-kuliah {{ 'lewat' if b.lewat }} {{ 'blok-agenda dl-' ~ b.agenda.warna if b.agenda }}" data-jadwal-id="{{ b.id }}" data-jadwal='{{ b.form|tojson }}'>
                 {% if b.agenda %}<span class="blok-bendera"><i class="ti ti-flag" aria-hidden="true"></i>{{ b.agenda.kata }}</span>{% endif %}
                 <strong>{{ b.label }}</strong><span class="blok-sub">{{ b.sub }}</span>
               </button>
@@ -250,6 +262,7 @@
 
 {% include "_dialog_deadline.html" %}
 {% include "_dialog_impor.html" %}
+{% include "_dialog_kelola.html" %}
 
 {# ---------------- Edit jadwal kuliah ---------------- #}
 {% set gagal_jadwal = dialog and dialog.nama == 'jadwal' %}

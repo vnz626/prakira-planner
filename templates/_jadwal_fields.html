@@ -18,12 +18,6 @@
     <input type="time" name="jam_selesai" value="{{ form.get('jam_selesai', '') }}" required>
   </label>
 </div>
-<div class="form-baris">
-  <label>Ruang
-    <input type="text" name="ruang" maxlength="50" value="{{ form.get('ruang', '') }}" placeholder="Lab 2">
-  </label>
-  <label>Semester
-    <input type="text" name="semester" maxlength="20" list="daftar-semester"
-           placeholder="Ganjil 2026/2027" value="{{ form.get('semester', '') }}">
-  </label>
-</div>
+<label>Ruang
+  <input type="text" name="ruang" maxlength="50" value="{{ form.get('ruang', '') }}" placeholder="Lab 2">
+</label>

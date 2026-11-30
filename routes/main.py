@@ -1,4 +1,4 @@
-"""Route halaman Prakira: Beranda, Insight, dan riwayat check-in.
+"""Route halaman Prakira: Beranda dan Insight (termasuk riwayat check-in).
 
 Jadwal, deadline, dan sesi persiapan ada di routes/rencana.py.
 """
@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
 from models import DEFAULT_USER_ID, CatatanHarian, Profil, db
-from services import beban, penjadwal, rencana, waktu
+from services import beban, penjadwal, prediksi, rencana, waktu
 from services import insight as layanan_insight  # nama 'insight' dipakai fungsi halaman /insight
 from services import jadwal as layanan_jadwal
 
@@ -58,7 +58,6 @@ def validasi_catatan(form):
     return {
         "tanggal": ambil_tanggal(form, "tanggal", "Tanggal"),
         "tidur": ambil_angka(form, "tidur", "Tidur", 0, 24),
-        "olahraga": ambil_angka(form, "olahraga", "Olahraga", 0, 600, bulat=True, default=0),
         "stres": ambil_angka(form, "stres", "Stres", 1, 10, bulat=True),
     }
 
@@ -76,15 +75,19 @@ def dashboard():
 
 def data_beranda():
     prakiraan = beban.prakiraan_beban()
+    prediksi.tambahkan_stres(prakiraan["hari"])
     profil = db.session.get(Profil, DEFAULT_USER_ID)
     hari_ini = waktu.hari_ini()
     libur = rencana.libur_pengguna()
     kartu = [rencana.kartu_deadline(d, hari_ini, libur) for d in rencana.deadline_aktif_urut()]
     senin = hari_ini - timedelta(days=hari_ini.weekday())
-    jadwal = layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif())
+    jadwal = layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif(), DEFAULT_USER_ID)
+    catatan = CatatanHarian.query.filter_by(user_id=DEFAULT_USER_ID, tanggal=hari_ini).first()
     return {
         "nama": profil.nama if profil else "Mahasiswa",
-        "data": layanan_insight.data_dashboard(7),
+        "catatan": catatan,
+        "sudah_checkin": bool(catatan and (catatan.tidur is not None or catatan.stres is not None or catatan.cerita)),
+        "saran": layanan_insight.rekomendasi_hari_ini(catatan)[0],
         "prakiraan": prakiraan,
         "peringatan": rencana.peringatan(kartu, prakiraan, hari_ini),
         "kegiatan": rencana.data_minggu(senin, jadwal)["hari"][hari_ini.weekday()]["kegiatan"],
@@ -93,8 +96,16 @@ def data_beranda():
 
 @main_bp.route("/insight")
 def insight():
+    tab = "riwayat" if request.args.get("tab") == "riwayat" else "pola"
+    if tab == "riwayat":
+        return render_template("insight.html", tab=tab, riwayat=layanan_insight.riwayat_checkin())
     return render_template(
         "insight.html",
+        tab=tab,
+        tren=layanan_insight.data_dashboard(7)["tren"],
+        kebiasaan=layanan_insight.kebiasaan_persiapan(),
+        model=prediksi.ambil_model(),
+        minimal_model=prediksi.MIN_HARI_REGRESI,
         pemicu=layanan_insight.statistik_pemicu(),
         sweet=layanan_insight.sweet_spot(),
     )
@@ -117,12 +128,8 @@ def _tanggal_sudah_dipakai(tanggal, kecuali_id=None):
 
 @main_bp.route("/riwayat")
 def riwayat():
-    daftar = (
-        CatatanHarian.query.filter_by(user_id=DEFAULT_USER_ID)
-        .order_by(CatatanHarian.tanggal.desc())
-        .all()
-    )
-    return render_template("riwayat.html", daftar=daftar)
+    """Alamat lama: riwayat sekarang ada di Insight."""
+    return redirect(url_for("main.insight", tab="riwayat"))
 
 
 @main_bp.route("/riwayat/tambah", methods=["GET", "POST"])
@@ -139,7 +146,7 @@ def riwayat_tambah():
         db.session.add(CatatanHarian(user_id=DEFAULT_USER_ID, **data))
         db.session.commit()
         flash("Catatan tersimpan.", "sukses")
-        return redirect(url_for("main.riwayat"))
+        return redirect(url_for("main.insight", tab="riwayat"))
 
     form = {"tanggal": waktu.hari_ini().isoformat()}
     return render_template("riwayat_form.html", form=form, catatan=None)
@@ -161,12 +168,11 @@ def riwayat_edit(id):
             setattr(catatan, kolom, nilai)
         db.session.commit()
         flash("Catatan diperbarui.", "sukses")
-        return redirect(url_for("main.riwayat"))
+        return redirect(url_for("main.insight", tab="riwayat"))
 
     form = {
         "tanggal": catatan.tanggal.isoformat(),
         "tidur": "" if catatan.tidur is None else catatan.tidur,
-        "olahraga": catatan.olahraga,
         "stres": "" if catatan.stres is None else catatan.stres,
     }
     return render_template("riwayat_form.html", form=form, catatan=catatan)
@@ -178,4 +184,4 @@ def riwayat_hapus(id):
     db.session.delete(catatan)
     db.session.commit()
     flash(f"Catatan {catatan.tanggal:%d-%m-%Y} dihapus.", "sukses")
-    return redirect(url_for("main.riwayat"))
+    return redirect(url_for("main.insight", tab="riwayat"))

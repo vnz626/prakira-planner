@@ -1,4 +1,4 @@
-// Insight: donut pemicu stres dan grafik Sweet Spot tidur (titik + kurva + pita zona terbaik).
+// Insight: tren tidur dan stres, donut pemicu stres, dan grafik Sweet Spot tidur.
 (function () {
   "use strict";
 
@@ -105,7 +105,51 @@
     });
   }
 
-  function gambarSemua() { gambarPemicu(); gambarSweet(); }
+  // ---------- Tren tidur dan stres ----------
+  const kanvasTren = document.getElementById("grafik-tren");
+  let tren = bacaJSON("data-tren");
+
+  function gambarTren() {
+    if (!kanvasTren || !adaChart || !tren) return;
+    const teks = token("--teks-pendukung"), garis = token("--garis");
+    const seri = (label, data, nama) => ({ label, data, borderColor: token(nama), backgroundColor: token(nama),
+      tension: 0.35, spanGaps: true, pointRadius: 3, borderWidth: 2 });
+    if (grafik.tren) grafik.tren.destroy();
+    grafik.tren = new Chart(kanvasTren, {
+      type: "line",
+      data: {
+        labels: tren.tanggal.map((iso) => { const t = new Date(iso + "T00:00:00"); return `${t.getDate()}/${t.getMonth() + 1}`; }),
+        datasets: [seri("Tidur (jam)", tren.tidur, "--aksen"), seri("Stres (1-10)", tren.stres, "--hujan")],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: tanpaGerak ? false : { duration: 400 },
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y === null ? "-" : angka(c.parsed.y)}` } },
+        },
+        scales: {
+          x: { grid: { display: false }, border: { color: garis }, ticks: { color: teks, maxTicksLimit: 8, font: { family: "Plus Jakarta Sans" } } },
+          y: { min: 0, max: 12, grid: { color: garis }, border: { display: false }, ticks: { color: teks, stepSize: 2, font: { family: "Plus Jakarta Sans" } } },
+        },
+      },
+    });
+  }
+
+  document.querySelectorAll("[data-rentang]").forEach((tombol) => {
+    tombol.addEventListener("click", async () => {
+      document.querySelectorAll("[data-rentang]").forEach((t) => t.setAttribute("aria-pressed", String(t === tombol)));
+      try {
+        const r = await fetch(`${kanvasTren.dataset.url}?range=${tombol.dataset.rentang}`);
+        tren = (await r.json()).tren;
+        gambarTren();
+      } catch (e) { /* grafik lama tetap tampil */ }
+    });
+  });
+
+  function gambarSemua() { gambarTren(); gambarPemicu(); gambarSweet(); }
   gambarSemua();
   // Warna grafik ikut berganti saat tema berubah
   new MutationObserver(gambarSemua).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });

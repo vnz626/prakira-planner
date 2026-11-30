@@ -69,7 +69,11 @@
     } catch (e) {
       const pesan = e instanceof TypeError ? "Gagal menghubungi server. Coba lagi ya." : e.message;
       if (dialogSesi.open) { errorSesi.textContent = pesan; errorSesi.hidden = false; }
-      else { await muatUlang(); beriTahu(pesan); }
+      else {
+        try { await muatUlang(); } catch (gagal) { /* server tidak terjangkau: tampilan lama dipertahankan */ }
+        beriTahu(pesan);
+        document.querySelectorAll("[data-centang]").forEach((t) => { t.disabled = false; });
+      }
     }
   }
 

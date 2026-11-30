@@ -42,6 +42,7 @@ class Profil(db.Model):
     jam_belajar_selesai = db.Column(db.Time, nullable=False, default=time(22, 0), server_default="22:00:00.000000")
     hari_libur = db.Column(db.String(20), nullable=False, default="6", server_default="6")  # 0 = Senin
     rencana_disusun = db.Column(db.Date)  # penanda susun ulang sekali sehari
+    jadwal_aktif = db.Column(db.String(60))  # nama jadwal kuliah yang dipakai ("" = tanpa nama)
 
     def daftar_libur(self):
         return {int(x) for x in (self.hari_libur or "").split(",") if x.strip().isdigit()}
@@ -61,7 +62,7 @@ class CatatanHarian(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("profil.id"), nullable=False, index=True)
     tanggal = db.Column(db.Date, nullable=False)
     tidur = db.Column(db.Float)  # jam, boleh kosong
-    olahraga = db.Column(db.Integer, nullable=False, default=0)  # menit, akumulatif
+    olahraga = db.Column(db.Integer, nullable=False, default=0)  # tidak dipakai lagi; data lama disimpan
     stres = db.Column(db.Integer)  # skala 1-10, boleh kosong
     cerita = db.Column(db.Text)  # gabungan cerita hari itu
     sentimen = db.Column(db.Float)  # skor -1 sampai 1
@@ -153,7 +154,19 @@ class JadwalKuliah(db.Model):
     jam_mulai = db.Column(db.Time, nullable=False)
     jam_selesai = db.Column(db.Time, nullable=False)
     ruang = db.Column(db.String(50))  # opsional
-    semester = db.Column(db.String(20))  # misalnya "Ganjil 2026/2027"
+    # Nama jadwal, misalnya "Ganjil 2026/2027". Baris dengan nama sama membentuk satu jadwal.
+    semester = db.Column(db.String(20))
 
     def __repr__(self):
         return f"<JadwalKuliah {self.matkul} hari={self.hari}>"
+
+
+class ModelPersonal(db.Model):
+    """Koefisien model stres personal, supaya tidak dilatih ulang di setiap request."""
+
+    __tablename__ = "model_personal"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("profil.id"), primary_key=True)
+    versi = db.Column(db.String(120), nullable=False)  # penanda versi data latih
+    data = db.Column(db.Text, nullable=False)  # JSON: koefisien, rata-rata fitur, evaluasi
+    dilatih_pada = db.Column(db.DateTime, nullable=False, default=datetime.now)

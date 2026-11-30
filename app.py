@@ -67,6 +67,28 @@ def register_commands(app):
 
         click.echo("Database siap: " + app.config["SQLALCHEMY_DATABASE_URI"])
 
+    @app.cli.command("bandingkan-penjadwal")
+    def bandingkan_penjadwal():
+        """Mencetak perbandingan penjadwal greedy dan CP-SAT (tidak mengubah rencana tersimpan)."""
+        from services.penjadwal import bandingkan
+
+        data = bandingkan()
+        if not data["jumlah_tugas"]:
+            click.echo("Tidak ada deadline aktif yang masih perlu dijadwalkan.")
+            return
+        click.echo(f"{data['jumlah_tugas']} deadline, {data['jumlah_hari']} hari\n")
+        baris = [("Beban puncak (skor hari terberat)", "beban_puncak"), ("Jumlah hari Badai (skor > 8)", "hari_badai"),
+                 ("Deadline kurang waktu", "kurang"), ("Rata-rata jarak sesi terakhir (hari)", "jarak_sesi_terakhir"),
+                 ("Waktu komputasi (ms)", "waktu_ms")]
+        kolom = [("Tanpa rencana", "tanpa_rencana"), ("Greedy", "greedy"), ("CP-SAT", "cpsat")]
+        click.echo("Metrik".ljust(40) + "".join(n.rjust(15) for n, _ in kolom))
+        for label, kunci in baris:
+            nilai = [data["hasil"][k][kunci] for _, k in kolom]
+            click.echo(label.ljust(40) + "".join(("-" if v is None else str(v)).rjust(15) for v in nilai))
+        click.echo("\nSkor beban di tabel ini tidak dibatasi 10 supaya perbedaannya terlihat.")
+        if data["hasil"]["cpsat"]["metode"] != "cpsat":
+            click.echo("PERHATIAN: CP-SAT gagal; kolom CP-SAT berisi hasil greedy.")
+
     @app.cli.command("hitung-sentimen")
     def hitung_sentimen():
         """Menghitung ulang skor sentimen semua catatan yang punya cerita."""

@@ -5,7 +5,7 @@ Setiap perubahan jadwal atau deadline diikuti penyusunan ulang rencana.
 
 from datetime import datetime, timedelta
 
-from flask import Blueprint, Response, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
 from models import DEFAULT_USER_ID, Deadline, JadwalKuliah, db
 from routes.main import ValidasiError, ambil_angka, ambil_tanggal
@@ -45,21 +45,53 @@ def _deadline_atau_404(id):
     return Deadline.query.filter_by(id=id, user_id=DEFAULT_USER_ID).first_or_404()
 
 
-def _ambil_semester(form):
-    semester = (form.get("semester") or "").strip() or None
-    if semester and len(semester) > 20:
-        raise ValidasiError("Semester maksimal 20 karakter.")
-    return semester
+BATAS_NAMA_JADWAL = 20
+
+
+def _nama_jadwal(teks, wajib=True):
+    nama = " ".join((teks or "").split())
+    if not nama:
+        if wajib:
+            raise ValidasiError("Beri nama jadwalnya, misalnya Genap 2026/2027.")
+        return None
+    if len(nama) > BATAS_NAMA_JADWAL:
+        raise ValidasiError(f"Nama jadwal maksimal {BATAS_NAMA_JADWAL} karakter.")
+    return nama
+
+
+def _tujuan_jadwal(form):
+    """(nama_jadwal, ganti_isi) dari isian "Simpan ke".
+
+    tujuan = "baru" (nama dari field semester) atau "ada:<nama>" (jadwal yang sudah ada).
+    """
+    tujuan = form.get("tujuan") or "baru"
+    if tujuan.startswith("ada:"):
+        nama = tujuan[4:] or None
+        if nama not in layanan_jadwal.daftar_semester():
+            raise ValidasiError("Jadwal tujuan tidak ditemukan.")
+        return nama, form.get("ganti") == "1"
+    nama = _nama_jadwal(form.get("semester"))
+    if nama in layanan_jadwal.daftar_semester():
+        raise ValidasiError(f"Jadwal \"{nama}\" sudah ada. Pilih di daftar \"Simpan ke\" atau pakai nama lain.")
+    return nama, False
+
+
+def _simpan_ke_jadwal(sesi, nama, ganti):
+    """Menyimpan lalu memakai jadwal itu. Mengembalikan (ditambah, duplikat)."""
+    simpan = layanan_jadwal.ganti_isi_jadwal if ganti else None
+    ditambah, duplikat = simpan(nama, sesi) if simpan else layanan_jadwal.simpan_jadwal(sesi, nama)
+    layanan_jadwal.aktifkan_jadwal(nama)
+    penjadwal.susun_rencana()
+    return ditambah, duplikat
 
 
 def validasi_jadwal_manual(form):
     try:
-        sesi = layanan_jadwal.validasi_sesi(
+        return layanan_jadwal.validasi_sesi(
             {k: form.get(k) for k in ("matkul", "hari", "jam_mulai", "jam_selesai", "ruang")})
     except ValueError as e:
         pesan = str(e)
         raise ValidasiError(pesan[:1].upper() + pesan[1:] + ".")
-    return sesi, _ambil_semester(form)
 
 
 def validasi_deadline(form, lama=None):
@@ -155,6 +187,7 @@ def render_rencana(minggu=None, status=200, dialog=None):
         jadwal=jadwal,
         semester_aktif=aktif,
         semua_semester=layanan_jadwal.daftar_semester(),
+        isi_jadwal=[(nama, layanan_jadwal.jadwal_semester(nama)) for nama in layanan_jadwal.daftar_semester()],
         jenis=estimasi.JENIS,
         nama_hari=NAMA_HARI,
         hari_ini=hari_ini,
@@ -182,12 +215,6 @@ def susun():
     else:
         flash("Rencana disusun ulang.", "sukses")
     return _kembali()
-
-
-@rencana_bp.route("/rencana/ekspor.ics")
-def ekspor():
-    return Response(rencana.ekspor_ics(), mimetype="text/calendar",
-                    headers={"Content-Disposition": "attachment; filename=rencana-prakira.ics"})
 
 
 # ---------------------------------------------------------------------------
@@ -269,19 +296,19 @@ def impor():
 
     if aksi == "manual":
         try:
-            sesi, semester = validasi_jadwal_manual(request.form)
+            sesi = validasi_jadwal_manual(request.form)
+            nama, _ = _tujuan_jadwal(request.form)
         except ValidasiError as e:
             flash(str(e), "error")
             return _gagal_impor("manual")
-        ditambah, _ = layanan_jadwal.simpan_jadwal([sesi], semester)
-        penjadwal.susun_rencana()
+        ditambah, _ = _simpan_ke_jadwal([sesi], nama, False)
         flash("Jadwal ditambahkan." if ditambah else "Jadwal itu sudah ada.", "sukses" if ditambah else "error")
         return _kembali()
 
     if aksi == "impor":
         berkas = request.files.get("berkas")
         try:
-            semester = _ambil_semester(request.form)
+            nama, ganti = _tujuan_jadwal(request.form)
             if not berkas or not berkas.filename:
                 raise ValidasiError("Pilih file jadwal dulu (.csv, .xlsx, atau .ics).")
         except ValidasiError as e:
@@ -297,15 +324,15 @@ def impor():
             flash("Tidak ada jadwal yang bisa diimpor dari file itu.", "error")
             return _gagal_impor("file")
 
-        ditambah, duplikat = layanan_jadwal.simpan_jadwal(sesi, semester)
-        penjadwal.susun_rencana()
-        flash(f"Impor selesai: {ditambah} sesi ditambahkan, {duplikat} duplikat dilewati.", "sukses")
+        ditambah, duplikat = _simpan_ke_jadwal(sesi, nama, ganti)
+        flash(f"Impor ke \"{nama or 'Tanpa nama'}\" selesai: {ditambah} sesi ditambahkan, "
+              f"{duplikat} duplikat dilewati.", "sukses")
         return _kembali()
 
     if aksi == "pratinjau":
         # Simpan hasil pratinjau teks/foto KRS (sudah dicek dan diedit di tabel pratinjau)
         try:
-            semester = _ambil_semester(request.form)
+            nama, ganti = _tujuan_jadwal(request.form)
         except ValidasiError as e:
             flash(str(e), "error")
             return _gagal_impor("foto")
@@ -325,12 +352,13 @@ def impor():
                 errors.append(f"Baris {i + 1} ({nilai['matkul'][i] or 'tanpa nama'}): {e}")
         for pesan in errors:
             flash(pesan, "error")
-        if not sesi:
+        # Saat mengganti isi jadwal, baris yang gagal tidak boleh membuat jadwal lama hilang sebagian
+        if not sesi or (ganti and errors):
             return _gagal_impor("foto")
 
-        ditambah, duplikat = layanan_jadwal.simpan_jadwal(sesi, semester)
-        penjadwal.susun_rencana()
-        flash(f"Jadwal disimpan: {ditambah} sesi ditambahkan, {duplikat} duplikat dilewati.", "sukses")
+        ditambah, duplikat = _simpan_ke_jadwal(sesi, nama, ganti)
+        flash(f"Jadwal \"{nama or 'Tanpa nama'}\" disimpan: {ditambah} sesi ditambahkan, "
+              f"{duplikat} duplikat dilewati.", "sukses")
         return _kembali()
 
     flash("Aksi tidak dikenal.", "error")
@@ -341,14 +369,13 @@ def impor():
 def jadwal_edit(id):
     item = _jadwal_atau_404(id)
     try:
-        sesi, semester = validasi_jadwal_manual(request.form)
+        sesi = validasi_jadwal_manual(request.form)
     except ValidasiError as e:
         flash(str(e), "error")
         return render_rencana(status=400, dialog={"nama": "jadwal", "id": id, "form": request.form})
 
     for kolom, nilai in sesi.items():
         setattr(item, kolom, nilai)
-    item.semester = semester
 
     # Agenda di kelas mengikuti jam baru; kalau harinya pindah, tanggalnya perlu dicek pengguna
     perlu_cek = []
@@ -376,3 +403,69 @@ def jadwal_hapus(id):
     penjadwal.susun_rencana()
     flash(f"Jadwal {keterangan} dihapus.", "sukses")
     return _kembali()
+
+
+# ---------------------------------------------------------------------------
+# Kelola jadwal bernama
+# ---------------------------------------------------------------------------
+
+def _jadwal_dari_form(kunci="nama"):
+    """Nama jadwal yang sudah ada dari form ("" = tanpa nama), atau 404."""
+    nama = request.form.get(kunci) or None
+    if nama not in layanan_jadwal.daftar_semester():
+        abort(404)
+    return nama
+
+
+@rencana_bp.route("/rencana/jadwal-aktif", methods=["POST"])
+def jadwal_aktifkan():
+    nama = _jadwal_dari_form()
+    layanan_jadwal.aktifkan_jadwal(nama)
+    penjadwal.susun_rencana()
+    flash(f"Sekarang memakai jadwal \"{nama or 'Tanpa nama'}\".", "sukses")
+    return _kembali()
+
+
+@rencana_bp.route("/rencana/jadwal-nama", methods=["POST"])
+def jadwal_ganti_nama():
+    lama = _jadwal_dari_form()
+    try:
+        baru = _nama_jadwal(request.form.get("baru"))
+        if baru != lama and baru in layanan_jadwal.daftar_semester():
+            raise ValidasiError(f"Sudah ada jadwal bernama \"{baru}\".")
+    except ValidasiError as e:
+        flash(str(e), "error")
+        return render_rencana(status=400, dialog={"nama": "kelola"})
+    layanan_jadwal.ganti_nama_jadwal(lama, baru)
+    flash(f"Nama jadwal diubah menjadi \"{baru}\".", "sukses")
+    return _kembali()
+
+
+@rencana_bp.route("/rencana/jadwal-pisah", methods=["POST"])
+def jadwal_pisah():
+    """Memindahkan pertemuan yang dicentang ke jadwal baru."""
+    daftar_id = [int(x) for x in request.form.getlist("id") if x.isdigit()]
+    try:
+        if not daftar_id:
+            raise ValidasiError("Centang dulu mata kuliah yang mau dipisahkan.")
+        baru = _nama_jadwal(request.form.get("baru"))
+        if baru in layanan_jadwal.daftar_semester():
+            raise ValidasiError(f"Sudah ada jadwal bernama \"{baru}\".")
+    except ValidasiError as e:
+        flash(str(e), "error")
+        return render_rencana(status=400, dialog={"nama": "kelola"})
+    jumlah = layanan_jadwal.pindahkan_baris(daftar_id, baru)
+    layanan_jadwal.aktifkan_jadwal(baru)
+    penjadwal.susun_rencana()
+    flash(f"{jumlah} pertemuan dipindah ke jadwal \"{baru}\", yang sekarang dipakai.", "sukses")
+    return _kembali()
+
+
+@rencana_bp.route("/rencana/jadwal-buang", methods=["POST"])
+def jadwal_buang():
+    nama = _jadwal_dari_form()
+    jumlah = layanan_jadwal.hapus_satu_jadwal(nama)
+    penjadwal.susun_rencana()
+    flash(f"Jadwal \"{nama or 'Tanpa nama'}\" ({jumlah} pertemuan) dihapus.", "sukses")
+    return _kembali()
+

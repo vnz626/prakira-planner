@@ -7,9 +7,9 @@ Membuat:
 - 60 hari catatan harian (sampai kemarin) dengan cerita dan pemicu.
 
 Stres dibuat mengikuti pola dari dokumen rancangan:
-    stres = 9 - 0,7*tidur - 0,02*olahraga + 0,2*jam_kuliah
+    stres = 8,4 - 0,7*tidur + 0,2*jam_kuliah
             + 1*kuliah_pagi + 0,8*beban_deadline + noise
-ditambah penalti kuadrat untuk tidur > 8 jam dan olahraga > 40 menit,
+ditambah penalti kuadrat untuk tidur > 8 jam,
 supaya Sweet Spot tidur punya titik optimum yang diketahui (lihat OPTIMUM_*).
 
 Jalankan:  python seed.py
@@ -44,12 +44,9 @@ SEMESTER = "Ganjil 2026/2027"
 # Penalti tidur sengaja tidak terlalu besar (0,4) supaya secara umum tidur lebih lama
 # tetap menurunkan stres (dipakai what-if prakiraan), tapi tidur berlebih tetap merugikan.
 BATAS_TIDUR, PENALTI_TIDUR = 8.0, 0.4
-BATAS_OLAHRAGA, PENALTI_OLAHRAGA = 40, 0.001
 # Titik optimum "asli" (turunan rumus stres = 0), dipakai untuk menguji Sweet Spot:
 #   -0,7  + 2*0,4*(t - 8)    = 0  ->  t = 8 + 0,7/0,8
-#   -0,02 + 2*0,001*(o - 40) = 0  ->  o = 40 + 0,02/0,002
 OPTIMUM_TIDUR = BATAS_TIDUR + 0.7 / (2 * PENALTI_TIDUR)  # ~8,88 jam
-OPTIMUM_OLAHRAGA = BATAS_OLAHRAGA + 0.02 / (2 * PENALTI_OLAHRAGA)  # 50 menit
 
 # --- Jadwal kuliah contoh (hari: 0 = Senin) --------------------------------
 JADWAL = [
@@ -162,25 +159,14 @@ def buat_catatan(tanggal, daftar_deadline):
         tidur += 1.6  # "balas dendam" tidur, kadang sampai kebanyakan
     tidur = round(batasi(tidur, 3.5, 11.0) * 2) / 2  # kelipatan 0,5 jam
 
-    # Olahraga: lebih sering di akhir pekan, jarang saat deadline dekat
-    peluang_olahraga = 0.65 if akhir_pekan else 0.4
-    if beban > 1.5:
-        peluang_olahraga -= 0.25
-    if random.random() < peluang_olahraga:
-        olahraga = int(batasi(random.gauss(45, 28), 10, 120) // 5 * 5)
-    else:
-        olahraga = 0
-
     # Stres sesuai rumus dokumen + penalti kuadrat untuk titik optimum
     stres = (
-        9
+        8.4
         - 0.7 * tidur
-        - 0.02 * olahraga
         + 0.2 * jam_kuliah
         + 1 * kuliah_pagi
         + 0.8 * beban
         + PENALTI_TIDUR * max(0.0, tidur - BATAS_TIDUR) ** 2
-        + PENALTI_OLAHRAGA * max(0, olahraga - BATAS_OLAHRAGA) ** 2
         + random.gauss(0, 0.8)
     )
     stres = int(batasi(round(stres), 1, 10))
@@ -207,7 +193,6 @@ def buat_catatan(tanggal, daftar_deadline):
         user_id=DEFAULT_USER_ID,
         tanggal=tanggal,
         tidur=tidur,
-        olahraga=olahraga,
         stres=stres,
         cerita=cerita,
         sentimen=skor_sentimen(cerita),  # skor dari model sentimen (services/sentimen.py)
@@ -297,7 +282,7 @@ def seed():
     print(f"Deadline      : {len(DEADLINE)}")
     print(f"Sesi persiapan: {len(rencana['sesi'])}")
     print(f"Catatan harian: {jumlah} hari (sampai {hari_ini - timedelta(days=1)})")
-    print(f"Sweet Spot asli: tidur {OPTIMUM_TIDUR:.2f} jam, olahraga {OPTIMUM_OLAHRAGA:.0f} menit")
+    print(f"Sweet Spot asli: tidur {OPTIMUM_TIDUR:.2f} jam")
 
 
 if __name__ == "__main__":

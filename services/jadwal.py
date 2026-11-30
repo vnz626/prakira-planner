@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
 
-from models import DEFAULT_USER_ID, JadwalKuliah, db
+from models import DEFAULT_USER_ID, Deadline, JadwalKuliah, Profil, db
 from services import waktu
 
 NAMA_HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
@@ -229,7 +229,12 @@ def simpan_jadwal(daftar_sesi, semester=None, user_id=DEFAULT_USER_ID):
 
 
 def semester_aktif(user_id=DEFAULT_USER_ID):
-    """Semester dari jadwal yang terakhir ditambahkan (None jika belum ada jadwal)."""
+    """Nama jadwal yang sedang dipakai: pilihan pengguna, atau yang terakhir ditambahkan."""
+    profil = db.session.get(Profil, user_id)
+    if profil is not None and profil.jadwal_aktif is not None:
+        nama = profil.jadwal_aktif or None
+        if JadwalKuliah.query.filter_by(user_id=user_id, semester=nama).first():
+            return nama
     terakhir = (
         JadwalKuliah.query.filter_by(user_id=user_id)
         .order_by(JadwalKuliah.id.desc())
@@ -238,14 +243,81 @@ def semester_aktif(user_id=DEFAULT_USER_ID):
     return terakhir.semester if terakhir else None
 
 
+def aktifkan_jadwal(nama, user_id=DEFAULT_USER_ID):
+    profil = db.session.get(Profil, user_id)
+    if profil is not None:
+        profil.jadwal_aktif = nama or ""
+        db.session.commit()
+
+
 def daftar_semester(user_id=DEFAULT_USER_ID):
+    """Nama semua jadwal, urut dari yang paling dulu dibuat."""
     hasil = (
         db.session.query(JadwalKuliah.semester)
         .filter_by(user_id=user_id)
-        .distinct()
+        .group_by(JadwalKuliah.semester)
+        .order_by(db.func.min(JadwalKuliah.id))
         .all()
     )
     return [s for (s,) in hasil]
+
+
+def ganti_nama_jadwal(lama, baru, user_id=DEFAULT_USER_ID):
+    aktif = semester_aktif(user_id)
+    for j in JadwalKuliah.query.filter_by(user_id=user_id, semester=lama):
+        j.semester = baru
+    db.session.commit()
+    if aktif == lama:
+        aktifkan_jadwal(baru, user_id)
+
+
+def _lepas_deadline(baris, pengganti, user_id):
+    """Deadline yang merujuk baris yang akan dihapus dipindah ke pertemuan pengganti
+    (mata kuliah dan hari sama) kalau ada; kalau tidak, rujukannya dikosongkan."""
+    cocok = {(j.matkul.strip().lower(), j.hari): j for j in pengganti}
+    for item in baris:
+        baru = cocok.get((item.matkul.strip().lower(), item.hari))
+        for d in Deadline.query.filter_by(user_id=user_id, jadwal_id=item.id):
+            d.jadwal_id = baru.id if baru else None
+            if baru and not d.selesai:
+                d.jam = baru.jam_mulai
+
+
+def hapus_satu_jadwal(nama, user_id=DEFAULT_USER_ID):
+    """Menghapus seluruh baris satu jadwal. Deadline tetap ada. Mengembalikan jumlah baris."""
+    baris = JadwalKuliah.query.filter_by(user_id=user_id, semester=nama).all()
+    _lepas_deadline(baris, [], user_id)
+    for item in baris:
+        db.session.delete(item)
+    db.session.commit()
+    return len(baris)
+
+
+def ganti_isi_jadwal(nama, daftar_sesi, user_id=DEFAULT_USER_ID):
+    """Mengganti seluruh isi satu jadwal dengan sesi baru. Mengembalikan (ditambah, duplikat)."""
+    lama = JadwalKuliah.query.filter_by(user_id=user_id, semester=nama).all()
+    baru, kunci = [], set()
+    for s in daftar_sesi:
+        k = _kunci(s["matkul"], s["hari"], s["jam_mulai"], s["jam_selesai"])
+        if k not in kunci:
+            kunci.add(k)
+            baru.append(JadwalKuliah(user_id=user_id, semester=nama, **s))
+    db.session.add_all(baru)
+    db.session.flush()
+    _lepas_deadline(lama, baru, user_id)
+    for item in lama:
+        db.session.delete(item)
+    db.session.commit()
+    return len(baru), len(daftar_sesi) - len(baru)
+
+
+def pindahkan_baris(daftar_id, nama, user_id=DEFAULT_USER_ID):
+    """Memindahkan pertemuan terpilih ke jadwal `nama` (dipakai memisahkan jadwal yang tercampur)."""
+    baris = JadwalKuliah.query.filter(JadwalKuliah.user_id == user_id, JadwalKuliah.id.in_(daftar_id)).all()
+    for item in baris:
+        item.semester = nama
+    db.session.commit()
+    return len(baris)
 
 
 def jadwal_semester(semester, user_id=DEFAULT_USER_ID):

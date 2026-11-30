@@ -1,7 +1,7 @@
 """Ekstraksi cerita check-in Prakira (dipakai web, nanti juga bot Telegram).
 
 Alur untuk setiap cerita:
-1. Dibaca LLM menjadi JSON (tidur, olahraga, stres, pemicu, progres deadline, kalimat empati).
+1. Dibaca LLM menjadi JSON (tidur, stres, pemicu, progres deadline, kalimat empati).
    Jika LLM gagal, dipakai cadangan regex supaya pencatatan tetap jalan.
 2. JSON divalidasi: angka harus dalam rentang wajar, pemicu harus kategori yang diizinkan.
 3. Disimpan ke catatan hari ini + skor sentimen cerita; balasan konfirmasi ditulis oleh kode.
@@ -24,7 +24,6 @@ BATAS_PESAN = 1000  # karakter
 # Rentang wajar (sama dengan validasi form catatan)
 RENTANG = {
     "tidur": (0, 24, "jam"),
-    "olahraga": (0, 600, "menit"),
     "stres": (1, 10, ""),
 }
 
@@ -83,7 +82,6 @@ def ekstrak_llm(cerita):
     return data
 
 
-_KATA_OLAHRAGA = r"(?:olahraga|olah raga|jogging|joging|lari|gym|renang|sepeda|jalan kaki|senam|futsal|basket|badminton|bulutangkis|yoga|workout|push ?up)"
 _PEMICU_REGEX = {
     "deadline": r"deadline|tenggat|tugas|laporan|makalah|proyek|project|skripsi",
     "ujian": r"ujian|\buts\b|\buas\b|kuis|quiz",
@@ -121,9 +119,9 @@ def _progres_regex(teks):
 
 
 def ekstrak_regex(cerita):
-    """Cadangan tanpa LLM: pola sederhana seperti 'tidur 7 jam', 'stres 6', 'lari 30 menit'."""
+    """Cadangan tanpa LLM: pola sederhana seperti 'tidur 7 jam' atau 'stres 6'."""
     t = cerita.lower()
-    hasil = {"tidur": None, "olahraga": None, "stres": None, "pemicu": [], "balasan": None,
+    hasil = {"tidur": None, "stres": None, "pemicu": [], "balasan": None,
              "progres": _progres_regex(t)}
 
     # "tidur jam 1 ... bangun jam 6" -> lama tidur dihitung dari selisih jam
@@ -139,14 +137,6 @@ def ekstrak_regex(cerita):
         m = re.search(r"tidur\D{0,15}?(\d+(?:[.,]\d+)?)\s*jam", t) or re.search(r"(\d+(?:[.,]\d+)?)\s*jam\s*tidur", t)
         if m:
             hasil["tidur"] = m.group(1)
-    if re.search(_KATA_OLAHRAGA, t):
-        m = re.search(r"(\d+)\s*menit", t)
-        if m:
-            hasil["olahraga"] = m.group(1)
-        else:
-            m = re.search(_KATA_OLAHRAGA + r"\D{0,15}?(\d+(?:[.,]\d+)?)\s*jam", t)
-            if m:
-                hasil["olahraga"] = round(float(m.group(1).replace(",", ".")) * 60)
     m = re.search(r"stres\w*\D{0,12}?(\d+(?:[.,]\d+)?)", t)
     if m:
         hasil["stres"] = m.group(1)
@@ -175,7 +165,7 @@ def validasi_ekstraksi(hasil):
             else:
                 errors.append(f"{kolom.capitalize()} {angka(nilai)} {satuan} kayaknya nggak mungkin, cek lagi ya.")
             nilai = None
-        if nilai is not None and kolom in ("olahraga", "stres"):
+        if nilai is not None and kolom == "stres":
             nilai = int(round(nilai))  # kolom bilangan bulat; stres 6,5 dibulatkan
         data[kolom] = nilai
 
@@ -195,14 +185,14 @@ def validasi_ekstraksi(hasil):
 def simpan_catatan(data, cerita, user_id=DEFAULT_USER_ID, tanggal=None):
     """Menyimpan hasil check-in ke catatan hari ini (satu baris per tanggal).
 
-    Tidur dan stres menimpa nilai lama, olahraga dijumlahkan, cerita digabung,
+    Tidur dan stres menimpa nilai lama, cerita digabung,
     pemicu digabung tanpa duplikat, lalu sentimen dihitung ulang dari seluruh cerita.
     Mengembalikan (catatan, perubahan, errors).
     """
     tanggal = tanggal or waktu.hari_ini()
     catatan = catatan_hari_ini(user_id, tanggal)
     if catatan is None:
-        catatan = CatatanHarian(user_id=user_id, tanggal=tanggal, olahraga=0)
+        catatan = CatatanHarian(user_id=user_id, tanggal=tanggal)
         db.session.add(catatan)
 
     perubahan, errors = {}, []
@@ -212,13 +202,6 @@ def simpan_catatan(data, cerita, user_id=DEFAULT_USER_ID, tanggal=None):
     if data.get("stres") is not None:
         catatan.stres = data["stres"]
         perubahan["stres"] = catatan.stres
-    if data.get("olahraga"):
-        total = (catatan.olahraga or 0) + data["olahraga"]
-        if total > RENTANG["olahraga"][1]:
-            errors.append(f"Total olahraga hari ini jadi {total} menit, kebanyakan. Cek lagi ya.")
-        else:
-            catatan.olahraga = total
-            perubahan["olahraga"] = {"tambah": data["olahraga"], "total": total}
 
     if data.get("pemicu"):
         lama = [p for p in (catatan.pemicu or "").split(",") if p]
@@ -243,8 +226,6 @@ def balasan_catat(perubahan, errors, cerita, empati=None):
         komentar = ("itu kurang banget." if t < 6 else "agak kurang dari 7 jam." if t < 7
                     else "pas." if t <= 9 else "lumayan panjang.")
         bagian.append(f"Tidur {angka(t)} jam tercatat, {komentar}")
-    if "olahraga" in perubahan:
-        bagian.append(f"Olahraga {perubahan['olahraga']['total']} menit hari ini sudah tercatat.")
     if "stres" in perubahan:
         bagian.append(f"Stres {perubahan['stres']} tercatat.")
     for p in perubahan.get("progres", []):

@@ -188,12 +188,12 @@ KATEGORI_PEMICU = [
 # Prompt dibuat ringkas: paket gratis Groq dibatasi token per menit,
 # jadi makin pendek prompt, makin banyak cerita yang bisa diproses.
 PROMPT_EKSTRAKSI = """Ubah cerita check-in mahasiswa (bahasa Indonesia santai) menjadi JSON persis:
-{"tidur":null,"olahraga":null,"stres":null,"pemicu":[],"progres":[],"balasan":null}
+{"tidur":null,"stres":null,"pemicu":[],"progres":[],"balasan":null}
 
 Angka diisi hanya jika disebut (jangan menebak):
 - tidur = lama tidur semalam (jam). Jika disebut jam tidur dan jam bangun, hitung selisihnya
   (tidur jam 1 bangun jam 6 = 5; tidur jam 5 pagi bangun jam 8 = 3).
-- olahraga = menit (1 jam = 60); stres = angka yang ditulis, apa adanya walau di luar 1-10.
+- stres = angka yang ditulis, apa adanya walau di luar 1-10.
 pemicu = penyebab beban yang disebut jelas, hanya dari: deadline, ujian, presentasi, kuliah pagi, praktikum,
 organisasi, kurang tidur, lainnya (laporan/tugas = deadline; UTS/UAS/kuis = ujian; rapat/himpunan/UKM =
 organisasi; begadang = kurang tidur; masalah lain = lainnya).
@@ -205,5 +205,5 @@ balasan = 1 kalimat hangat yang menanggapi isi cerita secara spesifik, tanpa ang
 tanpa pertanyaan, tanpa diagnosis medis.
 
 Contoh: "semalem begadang ngerjain laporan basdat 2 jam, cuma tidur 4 jam"
-{"tidur":4,"olahraga":null,"stres":null,"pemicu":["deadline","kurang tidur"],"progres":[{"deadline":"laporan basdat","menit":120,"persen":null}],"balasan":"Begadang demi laporan itu melelahkan banget, semoga malam ini bisa tidur lebih awal."}
+{"tidur":4,"stres":null,"pemicu":["deadline","kurang tidur"],"progres":[{"deadline":"laporan basdat","menit":120,"persen":null}],"balasan":"Begadang demi laporan itu melelahkan banget, semoga malam ini bisa tidur lebih awal."}
 Balas hanya JSON."""

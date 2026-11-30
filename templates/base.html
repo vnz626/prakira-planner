@@ -24,11 +24,11 @@
   {% block head %}{% endblock %}
 </head>
 <body>
-{# Menu aktif mengikuti halaman induknya: Riwayat -> Beranda #}
+{# Menu aktif mengikuti halaman induknya: form riwayat -> Insight #}
 {% set nav_ep = request.endpoint or '' %}
-{% if nav_ep.startswith('main.riwayat') or nav_ep == 'main.dashboard' %}{% set nav_aktif = 'beranda' %}
+{% if nav_ep == 'main.dashboard' %}{% set nav_aktif = 'beranda' %}
 {% elif nav_ep.startswith('rencana.') %}{% set nav_aktif = 'rencana' %}
-{% elif nav_ep == 'main.insight' %}{% set nav_aktif = 'insight' %}
+{% elif nav_ep == 'main.insight' or nav_ep.startswith('main.riwayat') %}{% set nav_aktif = 'insight' %}
 {% elif nav_ep.startswith('profil.') %}{% set nav_aktif = 'profil' %}
 {% else %}{% set nav_aktif = '' %}{% endif %}
 {% set nav_menu = [

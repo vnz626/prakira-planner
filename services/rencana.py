@@ -1,12 +1,12 @@
-"""Menyusun data tampilan halaman Rencana dan Beranda, serta ekspor .ics.
+"""Menyusun data tampilan halaman Rencana dan Beranda.
 
 Halaman hanya membaca rencana yang sudah tersimpan; penyusunan ada di services/penjadwal.py.
 """
 
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta
 
 from models import DEFAULT_USER_ID, Deadline, Profil, SesiPersiapan, db
-from services import beban, estimasi, penjadwal, waktu
+from services import beban, estimasi, penjadwal, prediksi, waktu
 from services import jadwal as layanan_jadwal
 
 TINGGI_JAM = 48  # px per jam di grid
@@ -145,13 +145,14 @@ def _sesi_tampil(s):
 def kegiatan_hari(tanggal, jadwal, sesi, deadline_hari):
     """Kuliah (+agenda), sesi persiapan, dan tenggat kumpul satu hari, urut menurut jam mulai."""
     agenda = {d.jadwal_id: d for d in deadline_hari if d.tempat == "kelas"}
+    sekarang = waktu.sekarang()
     hasil = []
     for j in jadwal:
         if j.hari != tanggal.weekday():
             continue
         d = agenda.pop(j.id, None)
         hasil.append({
-            "tipe": "kuliah", "id": j.id, "label": j.matkul, "mulai": j.jam_mulai, "selesai_jam": j.jam_selesai,
+            "tipe": "kuliah", "lewat": datetime.combine(tanggal, j.jam_selesai) <= sekarang, "id": j.id, "label": j.matkul, "mulai": j.jam_mulai, "selesai_jam": j.jam_selesai,
             "sub": f"{jam_titik(j.jam_mulai)}–{jam_titik(j.jam_selesai)}" + (f" · {j.ruang}" if j.ruang else ""),
             "agenda": {"kata": kata_agenda(d), "judul": d.judul, "warna": warna(d.id), "id": d.id} if d else None,
             "form": {"matkul": j.matkul, "hari": j.hari, "jam_mulai": j.jam_mulai.strftime("%H:%M"),
@@ -210,6 +211,12 @@ def data_minggu(senin, jadwal, user_id=DEFAULT_USER_ID):
                                  sum(1 for s in sesi_hari if s.status == "rencana")),
         })
 
+    # Prediksi model personal hanya untuk hari ini dan ke depan
+    prediksi.tambahkan_stres(hari, user_id)
+    for h in hari:
+        if h["tgl"] < hari_ini:
+            h["stres"] = None
+
     # Rentang jam grid melebar kalau ada kegiatan di luar 07.00-21.00
     semua = [x for h in hari for x in h["kegiatan"]]
     jam_awal = min([JAM_AWAL] + [x["mulai"].hour for x in semua])
@@ -230,40 +237,3 @@ def data_minggu(senin, jadwal, user_id=DEFAULT_USER_ID):
         "tinggi": (jam_akhir - jam_awal) * TINGGI_JAM,
         "garis_sekarang": garis_sekarang,
     }
-
-
-# ---------------------------------------------------------------------------
-# Ekspor .ics
-# ---------------------------------------------------------------------------
-
-def ekspor_ics(user_id=DEFAULT_USER_ID):
-    """File .ics berisi sesi persiapan mendatang dan deadline yang belum selesai."""
-    from icalendar import Calendar, Event
-
-    def utc(tgl, jam):
-        return datetime.combine(tgl, jam, waktu.WIB).astimezone(timezone.utc)
-
-    kalender = Calendar()
-    kalender.add("prodid", "-//Prakira//Rencana persiapan//ID")
-    kalender.add("version", "2.0")
-    dibuat = datetime.now(timezone.utc)
-
-    def tambah(uid, judul, mulai, selesai, ket):
-        acara = Event()
-        for kunci, nilai in (("uid", uid), ("dtstamp", dibuat), ("summary", judul),
-                             ("dtstart", mulai), ("dtend", selesai), ("description", ket)):
-            acara.add(kunci, nilai)
-        kalender.add_component(acara)
-
-    hari_ini = waktu.hari_ini()
-    sesi = SesiPersiapan.query.filter(SesiPersiapan.user_id == user_id, SesiPersiapan.status == "rencana",
-                                      SesiPersiapan.tanggal >= hari_ini)
-    for s in sesi:
-        tambah(f"sesi-{s.id}@prakira", label_sesi(s.deadline), utc(s.tanggal, s.jam_mulai),
-               utc(s.tanggal, s.jam_selesai), f"Sesi persiapan untuk {s.deadline.judul}")
-    for d in deadline_aktif_urut(user_id):
-        if d.tanggal >= hari_ini:
-            mulai = utc(d.tanggal, d.jam or time(23, 59))
-            kata = "Tenggat" if d.tempat == "kumpul" else kata_agenda(d)
-            tambah(f"deadline-{d.id}@prakira", f"{kata}: {d.judul}", mulai, mulai + timedelta(minutes=30), "")
-    return kalender.to_ical()

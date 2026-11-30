@@ -58,4 +58,35 @@
     const pesan = e.target.dataset && e.target.dataset.konfirmasi;
     if (pesan && !window.confirm(pesan)) e.preventDefault();
   });
+
+  // <select data-kirim-otomatis> langsung mengirim formnya saat diganti
+  document.addEventListener("change", function (e) {
+    if (e.target.matches && e.target.matches("[data-kirim-otomatis]")) e.target.form.requestSubmit();
+  });
+
+  // "Simpan ke": tampilkan isian nama baru atau pilihan ganti isi sesuai tujuan
+  function aturTujuan(select) {
+    const baru = select.value === "baru";
+    const kotak = select.closest(".tujuan-jadwal");
+    kotak.querySelectorAll("[data-untuk]").forEach(function (el) {
+      el.hidden = (el.dataset.untuk === "baru") !== baru;
+    });
+    const nama = kotak.querySelector('[name="semester"]');
+    if (nama) nama.required = baru;
+    const ganti = kotak.querySelector('[name="ganti"]');
+    if (ganti && baru) ganti.checked = false;
+  }
+  document.querySelectorAll('.tujuan-jadwal select[name="tujuan"]').forEach(aturTujuan);
+  document.addEventListener("change", function (e) {
+    if (e.target.matches && e.target.matches('.tujuan-jadwal select[name="tujuan"]')) aturTujuan(e.target);
+  });
+
+  // "Centang semua" di daftar pemisahan jadwal
+  document.addEventListener("click", function (e) {
+    const tombol = e.target.closest("[data-centang-semua]");
+    if (!tombol) return;
+    const kotak = Array.from(tombol.form.querySelectorAll('input[type="checkbox"]'));
+    const semua = kotak.every(function (k) { return k.checked; });
+    kotak.forEach(function (k) { k.checked = !semua; });
+  });
 })();

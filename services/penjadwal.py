@@ -1,4 +1,4 @@
-"""Penyusun rencana sesi persiapan (metode greedy) dan perubahan pada sesi.
+"""Penyusun rencana sesi persiapan (CP-SAT dengan cadangan greedy) dan perubahan pada sesi.
 
 Aturan:
 - Sisa kerja tiap deadline (services/estimasi.py) dipecah menjadi blok 60-120 menit.
@@ -10,17 +10,26 @@ Aturan:
 - Hari libur tidak diisi kecuali tidak ada cara lain.
 - Sesi yang dikunci, selesai, atau (untuk hari ini) sudah mulai tidak pernah diubah.
 
-Greedy: deadline diurutkan dari tenggat terdekat lalu bobot terberat; tiap blok ditaruh di
-hari dengan sisa kapasitas terbesar (seri: hari dengan beban kuliah lebih ringan).
-Metode CP-SAT menyusul; sampai saat itu semua permintaan memakai greedy.
+Pada hari yang diprediksi model personal berstres >= 7, kapasitas dikurangi 30%.
+
+Dua metode dengan masukan dan keluaran yang sama:
+- "cpsat" (bawaan, services/cpsat.py): optimasi Constraint Programming.
+- "greedy" (pembanding dan cadangan kalau CP-SAT gagal): deadline diurutkan dari tenggat
+  terdekat lalu bobot terberat; tiap blok ditaruh di hari dengan sisa kapasitas terbesar
+  (seri: hari dengan skor beban lebih rendah).
 """
 
+import copy
+import logging
 import math
+import time as jam_dinding
 from datetime import time, timedelta
 
 from models import DEFAULT_USER_ID, Deadline, Profil, SesiPersiapan, db
-from services import estimasi, waktu
+from services import beban, estimasi, prediksi, waktu
 from services import jadwal as layanan_jadwal
+
+log = logging.getLogger(__name__)
 
 HORIZON = 14  # hari; deadline yang lebih jauh dicicil di horizon ini dulu
 HORIZON_MAKS = 120
@@ -29,6 +38,8 @@ BLOK_MIN, BLOK_IDEAL, BLOK_MAKS = 60, 90, 120
 JEDA_SETELAH_KULIAH = 30
 BATAS_SEBELUM_KUMPUL = 60
 TOLERANSI = 10  # menit; selisih pembulatan progres tidak dihitung sebagai kerja tambahan
+POTONG_KAPASITAS_STRES = 0.3
+METODE = ("cpsat", "greedy")
 
 
 # ---------------------------------------------------------------------------
@@ -167,10 +178,13 @@ def _jadwal_aktif(user_id):
     return layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif(user_id), user_id)
 
 
-def susun_rencana(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, metode="greedy", sekarang=None):
-    """Menyusun ulang sesi berstatus 'rencana' yang tidak dikunci.
+def bangun_masalah(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, sekarang=None):
+    """Menyiapkan masukan penjadwal tanpa mengubah database.
 
-    Mengembalikan {"sesi": [...], "kurang": [{"deadline_id", "kurang_jam"}], "metode": "greedy"}.
+    Mengembalikan {"tugas", "hari", "lepas", "buang", "terlewat", "deadline"}:
+    - lepas    : sesi yang boleh disusun ulang, {(deadline, tanggal, mulai, selesai): baris}
+    - buang    : baris yang harus dihapus (tidak sah lagi atau kembar)
+    - terlewat : sesi kemarin yang belum dicentang
     """
     sekarang = sekarang or waktu.sekarang()
     mulai = mulai or sekarang.date()
@@ -180,9 +194,7 @@ def susun_rencana(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, metode="
                                   Deadline.tanggal >= mulai).all()
     aktif_ids = {d.id for d in aktif}
 
-    # 1. Rapikan sesi lama
-    tetap = []  # sesi yang tidak boleh diubah, mulai dari `mulai`
-    lepas = {}  # sesi yang boleh disusun ulang: {(deadline, tanggal, mulai, selesai): baris}
+    tetap, lepas, buang, terlewat = [], {}, [], []
     for s in SesiPersiapan.query.filter_by(user_id=user_id).all():
         if s.status == "terlewat":
             continue
@@ -191,7 +203,7 @@ def susun_rencana(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, metode="
                 tetap.append(s)
             continue
         if s.tanggal < mulai:
-            s.status = "terlewat"  # waktunya kembali ke sisa kerja
+            terlewat.append(s)  # waktunya kembali ke sisa kerja
             continue
         sudah_mulai = s.tanggal == mulai and menit(s.jam_mulai) <= menit(sekarang.time())
         masih_sah = s.deadline_id in aktif_ids and sebelum_batas(s.deadline, s.tanggal, menit(s.jam_selesai))
@@ -199,12 +211,12 @@ def susun_rencana(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, metode="
             tetap.append(s)
             continue
         kunci = (s.deadline_id, s.tanggal, menit(s.jam_mulai), menit(s.jam_selesai))
-        if kunci in lepas:
-            db.session.delete(s)
+        if not masih_sah or kunci in lepas:
+            buang.append(s)
         else:
             lepas[kunci] = s
 
-    # 2. Pekerjaan yang masih harus dijadwalkan
+    # Pekerjaan yang masih harus dijadwalkan
     tugas = []
     for d in aktif:
         sudah_terpasang = sum(s.menit for s in tetap if s.deadline_id == d.id and s.status == "rencana")
@@ -212,32 +224,80 @@ def susun_rencana(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, metode="
         if sisa:
             akhir, jam_akhir = batas_deadline(d)
             tugas.append({"id": d.id, "sisa": naik_slot(sisa), "akhir": akhir, "jam_akhir": jam_akhir,
+                          "tenggat": d.tanggal, "bobot": d.bobot,
                           "urutan": (d.tanggal, d.jam or time(23, 59), -d.bobot, d.id)})
 
-    # 3. Keadaan tiap hari
+    # Keadaan tiap hari
     hari = {}
     if tugas:
         akhir_terjauh = max(t["akhir"] for t in tugas)
         jumlah = min(HORIZON_MAKS, max(horizon, (akhir_terjauh - mulai).days + 1))
         libur = profil.daftar_libur()
+        daftar_deadline = beban.deadline_aktif(user_id)
+        agenda = beban.agenda_per_hari(mulai, jumlah, user_id)
+        model = prediksi.ambil_model(user_id)
+        asumsi = prediksi.kebiasaan_3_hari(user_id) if model else None
         for i in range(jumlah):
             tgl = mulai + timedelta(days=i)
             kuliah = [j for j in jadwal if j.hari == tgl.weekday()]
-            jam_kuliah = layanan_jadwal.hitung_beban_dari_sesi(kuliah)["jam_kuliah"]
             tetap_hari = [s for s in tetap if s.tanggal == tgl]
-            kapasitas = max(0.5, profil.maks_jam_belajar - 0.5 * jam_kuliah) * 60
+            # Skor beban hari itu sebelum sesi baru ditaruh (tanpa batas atas 10)
+            dasar = beban.skor_hari(tgl, user_id, jadwal, daftar_deadline,
+                                    {tgl: sum(s.menit for s in tetap_hari) / 60}, agenda)
+            skor = sum(dasar["sumbangan"].values())
+            stres = prediksi.prediksi(model, prediksi.fitur_hari(asumsi, dasar["komponen"])) if model else None
+
+            kapasitas = max(0.5, profil.maks_jam_belajar - 0.5 * dasar["komponen"]["jam_kuliah"]) * 60
+            if stres is not None and stres >= prediksi.BATAS_STRES_BERAT:
+                kapasitas *= 1 - POTONG_KAPASITAS_STRES
             kapasitas -= sum(s.menit for s in tetap_hari)
             buka = menit(profil.jam_belajar_mulai)
             if tgl == sekarang.date():
                 buka = max(buka, naik_slot(menit(sekarang.time()) + 1))
             sibuk = [(menit(j.jam_mulai), menit(j.jam_selesai) + JEDA_SETELAH_KULIAH) for j in kuliah]
             sibuk += [(menit(s.jam_mulai), menit(s.jam_selesai)) for s in tetap_hari]
-            hari[tgl] = {"kapasitas": max(0, kapasitas), "beban": jam_kuliah, "libur": tgl.weekday() in libur,
-                         "buka": buka, "tutup": menit(profil.jam_belajar_selesai), "sibuk": sibuk,
-                         "awal": i < horizon}
+            hari[tgl] = {"kapasitas": max(0, kapasitas), "beban": skor, "skor": skor, "stres": stres,
+                         "libur": tgl.weekday() in libur, "buka": buka,
+                         "tutup": menit(profil.jam_belajar_selesai), "sibuk": sibuk, "awal": i < horizon}
 
-    sesi, kurang = susun_greedy(tugas, hari)
-    # Sesi yang hasilnya sama persis mempertahankan barisnya, supaya id (dan UID .ics) tidak
+    return {"tugas": tugas, "hari": hari, "lepas": lepas, "buang": buang, "terlewat": terlewat,
+            "deadline": aktif}
+
+
+def selesaikan(metode, tugas, hari, sebelumnya=frozenset()):
+    """Menjalankan satu metode pada salinan `hari`. Mengembalikan (sesi, kurang, metode_dipakai).
+
+    CP-SAT yang gagal (OR-Tools tidak terpasang atau tidak ada solusi) jatuh ke greedy.
+    """
+    if metode not in METODE:
+        raise ValueError(f"metode tidak dikenal: {metode}")
+    if metode == "cpsat":
+        from services.cpsat import susun_cpsat
+
+        try:
+            sesi, kurang = susun_cpsat(tugas, copy.deepcopy(hari), sebelumnya)
+            return sesi, kurang, "cpsat"
+        except Exception as e:  # cadangan: rencana harus tetap tersusun
+            log.warning("CP-SAT gagal, memakai greedy: %s", e)
+    sesi, kurang = susun_greedy(tugas, copy.deepcopy(hari))
+    return sesi, kurang, "greedy"
+
+
+def susun_rencana(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, metode="cpsat", sekarang=None):
+    """Menyusun ulang sesi berstatus 'rencana' yang tidak dikunci.
+
+    Mengembalikan {"sesi": [...], "kurang": [{"deadline_id", "kurang_jam"}], "metode": ...}.
+    """
+    sekarang = sekarang or waktu.sekarang()
+    m = bangun_masalah(user_id, mulai, horizon, sekarang)
+    lepas = m["lepas"]
+    sesi, kurang, dipakai = selesaikan(metode, m["tugas"], m["hari"], {(k[0], k[1]) for k in lepas})
+
+    for s in m["terlewat"]:
+        s.status = "terlewat"
+    for s in m["buang"]:
+        db.session.delete(s)
+    # Sesi yang hasilnya sama persis mempertahankan barisnya, supaya id-nya tidak
     # berganti setiap kali rencana disusun ulang
     for s in sesi:
         if lepas.pop((s["deadline_id"], s["tanggal"], s["mulai"], s["selesai"]), None) is None:
@@ -245,13 +305,56 @@ def susun_rencana(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, metode="
                                          jam_mulai=jam(s["mulai"]), jam_selesai=jam(s["selesai"])))
     for lama in lepas.values():
         db.session.delete(lama)
-    profil.rencana_disusun = sekarang.date()
+    _profil(user_id).rencana_disusun = sekarang.date()
     db.session.commit()
     return {
         "sesi": sesi,
-        "kurang": [{"deadline_id": i, "kurang_jam": m / 60} for i, m in kurang.items()],
-        "metode": "greedy",
+        "kurang": [{"deadline_id": i, "kurang_jam": m_ / 60} for i, m_ in kurang.items()],
+        "metode": dipakai,
     }
+
+
+# ---------------------------------------------------------------------------
+# Evaluasi: greedy vs CP-SAT (bahan laporan)
+# ---------------------------------------------------------------------------
+
+def _metrik(m, sesi, kurang, detik):
+    tambahan = {}
+    for s in sesi:
+        tambahan[s["tanggal"]] = tambahan.get(s["tanggal"], 0) + (s["selesai"] - s["mulai"]) / 60
+    skor = [h["skor"] + tambahan.get(tgl, 0) for tgl, h in m["hari"].items()]
+    jarak = []
+    for t in m["tugas"]:
+        tanggal = [s["tanggal"] for s in sesi if s["deadline_id"] == t["id"]]
+        if tanggal:
+            jarak.append((t["tenggat"] - max(tanggal)).days)
+    return {
+        "beban_puncak": round(max(skor, default=0), 1),
+        "hari_badai": sum(1 for x in skor if x > 8),
+        "kurang": None if kurang is None else len(kurang),
+        "jarak_sesi_terakhir": round(sum(jarak) / len(jarak), 1) if jarak else None,
+        "waktu_ms": None if detik is None else round(detik * 1000),
+    }
+
+
+def bandingkan(user_id=DEFAULT_USER_ID, sekarang=None):
+    """Menjalankan semua metode pada masalah yang sama tanpa menyimpan apa pun.
+
+    "tanpa_rencana" (semua sisa kerja dikerjakan H-1) menjadi pembanding paling dasar.
+    """
+    sekarang = sekarang or waktu.sekarang()
+    m = bangun_masalah(user_id, sekarang=sekarang)
+    dasar = [{"deadline_id": t["id"], "mulai": 0, "selesai": t["sisa"],
+              "tanggal": max(sekarang.date(), t["tenggat"] - timedelta(days=1))} for t in m["tugas"]]
+    hasil = {"tanpa_rencana": _metrik(m, dasar, None, None)}
+    if "ortools" not in __import__("sys").modules:
+        from ortools.sat.python import cp_model  # noqa: F401  (impor tidak ikut dihitung)
+    for metode in ("greedy", "cpsat"):
+        awal = jam_dinding.perf_counter()
+        sesi, kurang, dipakai = selesaikan(metode, m["tugas"], m["hari"])
+        hasil[metode] = {**_metrik(m, sesi, kurang, jam_dinding.perf_counter() - awal), "metode": dipakai}
+    db.session.rollback()
+    return {"jumlah_tugas": len(m["tugas"]), "jumlah_hari": len(m["hari"]), "hasil": hasil}
 
 
 def susun_harian_jika_perlu(user_id=DEFAULT_USER_ID):

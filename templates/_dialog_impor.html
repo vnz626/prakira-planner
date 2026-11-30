@@ -1,6 +1,6 @@
 {# Dialog impor jadwal: foto/PDF, teks KRS, file, atau manual. #}
 {% set gagal = dialog and dialog.nama == 'impor' %}
-{% set isian = dialog.form if gagal else {'semester': semester_aktif or ''} %}
+{% set isian = dialog.form if gagal else {} %}
 <dialog class="lembar lembar-lebar" id="dialog-impor" aria-labelledby="judul-impor"
         {% if gagal %}data-buka-otomatis="{{ dialog.tab }}"{% endif %}>
   <div class="lembar-pegangan" aria-hidden="true"></div>
@@ -52,7 +52,7 @@
         <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
         <p class="teks-pendukung">CSV/Excel berkolom <code>matkul, hari, jam_mulai, jam_selesai, ruang</code>, atau file <code>.ics</code> dari Google Calendar.</p>
         <label>File jadwal <input type="file" name="berkas" accept=".csv,.xlsx,.xls,.ics" required></label>
-        <label>Semester <input type="text" name="semester" maxlength="20" list="daftar-semester" placeholder="Ganjil 2026/2027" value="{{ isian.get('semester', '') }}"></label>
+        {% with pilihan = isian.get('tujuan', 'baru'), boleh_ganti = true %}{% include "_tujuan_jadwal.html" %}{% endwith %}
         <div class="aksi-form"><button type="submit" class="tombol-utama"><i class="ti ti-upload ikon" aria-hidden="true"></i>Impor</button></div>
       </form>
 
@@ -61,6 +61,7 @@
         <input type="hidden" name="aksi" value="manual">
         <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
         {% with form = isian %}{% include "_jadwal_fields.html" %}{% endwith %}
+        {% with pilihan = isian.get('tujuan', 'ada:' ~ (semester_aktif or '') if semua_semester else 'baru'), boleh_ganti = false %}{% include "_tujuan_jadwal.html" %}{% endwith %}
         <div class="aksi-form"><button type="submit" class="tombol-utama"><i class="ti ti-plus ikon" aria-hidden="true"></i>Tambah</button></div>
       </form>
     </div>
@@ -72,7 +73,7 @@
       <p id="ringkasan-pratinjau" role="status"></p>
       <ul class="daftar-error" id="error-pratinjau"></ul>
       <div class="daftar-pratinjau" id="isi-pratinjau"></div>
-      <label>Semester <input type="text" name="semester" maxlength="20" list="daftar-semester" placeholder="Ganjil 2026/2027" value="{{ semester_aktif or '' }}"></label>
+      {% with pilihan = isian.get('tujuan', 'baru'), boleh_ganti = true %}{% include "_tujuan_jadwal.html" %}{% endwith %}
       <div class="aksi-form">
         <button type="submit" class="tombol-utama"><i class="ti ti-check ikon" aria-hidden="true"></i><span id="teks-simpan-pratinjau">Simpan jadwal</span></button>
         <button type="button" id="tombol-ulangi">Ulangi</button>
@@ -80,7 +81,3 @@
     </form>
   </div>
 </dialog>
-
-<datalist id="daftar-semester">
-  {% for s in semua_semester if s %}<option value="{{ s }}">{% endfor %}
-</datalist>

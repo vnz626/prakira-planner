@@ -8,7 +8,7 @@ from datetime import datetime
 from flask import Blueprint, jsonify, request
 
 from models import DEFAULT_USER_ID, Deadline, SesiPersiapan, db
-from services import beban, ekstraksi, estimasi, insight, penjadwal, progres, rencana, waktu
+from services import beban, ekstraksi, estimasi, insight, penjadwal, prediksi, progres, rencana, waktu
 from services import impor_krs
 from services import jadwal as layanan_jadwal
 from services.llm import LLMError
@@ -117,6 +117,7 @@ def prakiraan():
 
 def _prakiraan():
     hasil = beban.prakiraan_beban()
+    prediksi.tambahkan_stres(hasil["hari"])
     hasil["peringatan"] = beban.peringatan_dini(hasil)
     return hasil
 

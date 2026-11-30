@@ -5,8 +5,73 @@
 
 {% block content %}
 <h1>Insight</h1>
+<nav class="segmen jarak-bawah" aria-label="Bagian Insight">
+  <a href="{{ url_for('main.insight') }}" {% if tab == 'pola' %}aria-current="page"{% endif %}>Pola</a>
+  <a href="{{ url_for('main.insight', tab='riwayat') }}" {% if tab == 'riwayat' %}aria-current="page"{% endif %}>Riwayat check-in</a>
+</nav>
 
-{# ---------------- 1. Pemicu stres ---------------- #}
+{% if tab == 'riwayat' %}
+  {% include "_riwayat.html" %}
+{% else %}
+
+{# ---------------- Tren tidur dan stres ---------------- #}
+<section class="kartu" aria-labelledby="judul-tren">
+  <div class="kepala-kartu">
+    <h2 class="judul-kartu" id="judul-tren">Tren</h2>
+    <div class="segmen" role="group" aria-label="Rentang grafik">
+      <button type="button" data-rentang="7" aria-pressed="true">7 hari</button>
+      <button type="button" data-rentang="30" aria-pressed="false">30 hari</button>
+    </div>
+  </div>
+  <div class="legenda" aria-hidden="true">
+    <span><i class="legenda-tidur"></i>Tidur (jam)</span>
+    <span><i class="legenda-stres"></i>Stres (1-10)</span>
+  </div>
+  <div class="wadah-grafik">
+    <canvas id="grafik-tren" role="img" aria-label="Grafik tidur dan stres harian" data-url="{{ url_for('api.data') }}"></canvas>
+  </div>
+  <script type="application/json" id="data-tren">{{ tren|tojson }}</script>
+</section>
+
+{# ---------------- Kebiasaan persiapan ---------------- #}
+<section class="kartu" aria-labelledby="judul-kebiasaan">
+  <h2 class="judul-kartu" id="judul-kebiasaan">Kebiasaan persiapan</h2>
+  {% if kebiasaan.persen is not none %}
+    <p class="kalimat-insight">{{ kebiasaan.persen }}% sesi persiapan kamu selesaikan ({{ kebiasaan.selesai }} dari {{ kebiasaan.selesai + kebiasaan.terlewat }}).</p>
+  {% else %}
+    <p class="teks-pendukung">Centang sesi persiapan di Beranda atau Rencana, nanti persentasenya muncul di sini.</p>
+  {% endif %}
+  {% if kebiasaan.jenis %}
+    <table class="tabel-ringkas">
+      <caption>Perkiraan dibanding waktu yang benar-benar dipakai (deadline yang sudah selesai)</caption>
+      <thead><tr><th>Jenis</th><th>Perkiraan</th><th>Dipakai</th><th>Rasio</th></tr></thead>
+      <tbody>
+        {% for j in kebiasaan.jenis %}
+          <tr><td>{{ j.nama }} <small>({{ j.jumlah }})</small></td><td>{{ angka(j.estimasi) }} jam</td><td>{{ angka(j.realisasi) }} jam</td><td>{{ angka(j.rasio) }}×</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+</section>
+
+{# ---------------- Pola stres dari model personal ---------------- #}
+<section class="kartu" aria-labelledby="judul-model">
+  <h2 class="judul-kartu" id="judul-model">Pola stresmu</h2>
+  {% if model %}
+    {% if model.insight %}<ul class="daftar-insight">{% for k in model.insight[:3] %}<li>{{ k }}</li>{% endfor %}</ul>{% endif %}
+    <details class="terlipat">
+      <summary>Seberapa akurat? <i class="ti ti-chevron-down ikon" aria-hidden="true"></i></summary>
+      <p class="teks-pendukung">Regresi linear dari {{ model.jumlah_data }} hari check-in.
+        {% if model.evaluasi.mae is not none %}Diuji pada 20% hari terakhir: meleset rata-rata {{ angka(model.evaluasi.mae) }} poin
+        (R² {{ model.evaluasi.r2|string|replace('.', ',') }}).{% endif %}
+        Ini pola, bukan sebab-akibat yang pasti.</p>
+    </details>
+  {% else %}
+    <p class="teks-pendukung">Muncul setelah {{ minimal_model }} hari check-in yang berisi stres.</p>
+  {% endif %}
+</section>
+
+{# ---------------- Pemicu stres ---------------- #}
 <section class="kartu" aria-labelledby="judul-pemicu">
   <div class="kepala-kartu">
     <h2 class="judul-kartu" id="judul-pemicu">Pemicu stres</h2>
@@ -34,7 +99,7 @@
   {% endif %}
 </section>
 
-{# ---------------- 2. Sweet Spot tidur ---------------- #}
+{# ---------------- Sweet Spot tidur ---------------- #}
 <section class="kartu" aria-labelledby="judul-sweet">
   <h2 class="judul-kartu" id="judul-sweet">Sweet Spot tidur</h2>
   {% if sweet.cukup %}
@@ -52,9 +117,12 @@
     <p class="teks-pendukung">{{ sweet.pesan|replace('Data belum cukup: ', '') }} Pola belum terlihat, lanjutkan check-in.</p>
   {% endif %}
 </section>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
+{% if tab == 'pola' %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="{{ url_for('static', filename='js/insight.js') }}"></script>
+{% endif %}
 {% endblock %}

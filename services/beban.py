@@ -183,6 +183,7 @@ def skor_hari(tanggal, user_id=DEFAULT_USER_ID, jadwal=None, daftar_deadline=Non
         "sumbangan": sumbangan,
         "jam_pertama": jam_pertama.strftime("%H.%M") if jam_pertama else None,
         "deadline": deadline_terberat(tanggal, daftar_deadline),
+        "agenda": [judul for judul, _ in agenda_hari],
     }
 
 

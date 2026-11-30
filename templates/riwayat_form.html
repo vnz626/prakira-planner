@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Edit' if catatan else 'Tambah' }} Catatan{% endblock %}
 {% block content %}
-<p><a href="{{ url_for('main.riwayat') }}"><i class="ti ti-arrow-left" aria-hidden="true"></i> Riwayat</a></p>
+<p><a href="{{ url_for('main.insight', tab='riwayat') }}"><i class="ti ti-arrow-left" aria-hidden="true"></i> Riwayat</a></p>
 <h1>{{ 'Edit catatan' if catatan else 'Tambah catatan' }}</h1>
 
 <section class="kartu">
@@ -19,16 +19,10 @@
                value="{{ form.get('stres', '') }}" placeholder="5">
       </label>
     </div>
-    <div class="form-baris">
-      <label>Olahraga (menit)
-        <input type="number" name="olahraga" min="0" max="600" step="1" inputmode="numeric"
-               value="{{ form.get('olahraga', '') }}" placeholder="30">
-      </label>
-    </div>
   </form>
   <div class="aksi-form">
     <button type="submit" form="form-catatan" class="tombol-utama"><i class="ti ti-check ikon" aria-hidden="true"></i>Simpan</button>
-    <a class="tombol" href="{{ url_for('main.riwayat') }}">Batal</a>
+    <a class="tombol" href="{{ url_for('main.insight', tab='riwayat') }}">Batal</a>
     {% if catatan %}
       <form method="post" action="{{ url_for('main.riwayat_hapus', id=catatan.id) }}" class="dorong-kanan"
             data-konfirmasi="Hapus catatan {{ catatan.tanggal.strftime('%d-%m-%Y') }}?">

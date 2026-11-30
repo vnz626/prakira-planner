@@ -12,15 +12,16 @@ from datetime import date, datetime, timedelta
 import numpy as np
 from sklearn.linear_model import LinearRegression
 
-from models import DEFAULT_USER_ID, CatatanHarian
+from models import DEFAULT_USER_ID, CatatanHarian, SesiPersiapan
+from services import estimasi
 from services import jadwal as layanan_jadwal
+from services.sentimen import label_sentimen
 from services import waktu
 from services.llm import KATEGORI_PEMICU
 
 log = logging.getLogger(__name__)
 
 MAKS_SARAN = 3
-TARGET_OLAHRAGA = 30  # menit
 DURASI_TIDUR_IDEAL = timedelta(hours=7, minutes=30)
 PERSIAPAN_PAGI = timedelta(hours=1)  # bangun 1 jam sebelum kuliah pertama
 
@@ -60,7 +61,7 @@ def buat_rekomendasi(catatan_hari_ini, jam_kuliah_besok=None):
         return saran[:MAKS_SARAN]
 
     c = catatan_hari_ini
-    # Urutan prioritas: stres tinggi, tidur, jadwal besok, olahraga
+    # Urutan prioritas: stres tinggi, tidur, jadwal besok
     if c.stres is not None and c.stres >= 7:
         saran.append("Stresmu tinggi. Ambil jeda, tarik napas, atau cerita ke teman.")
     if c.tidur is not None and c.tidur < 7:
@@ -69,8 +70,6 @@ def buat_rekomendasi(catatan_hari_ini, jam_kuliah_besok=None):
         saran.append("Tidurmu sudah lebih dari cukup, coba bangun lebih pagi.")
     if besok:
         saran.append(besok)
-    if (c.olahraga or 0) < TARGET_OLAHRAGA:
-        saran.append("Coba jalan kaki 15-30 menit hari ini.")
 
     if not saran:
         saran.append("Kerja bagus! Pertahankan kebiasaan hari ini.")
@@ -96,8 +95,6 @@ def status_kebiasaan(kolom, nilai):
         return None
     if kolom == "tidur":
         return "hijau" if 7 <= nilai <= 9 else "kuning" if 6 <= nilai <= 10 else "merah"
-    if kolom == "olahraga":
-        return "hijau" if nilai >= TARGET_OLAHRAGA else "kuning" if nilai >= 15 else "merah"
     if kolom == "stres":
         return "hijau" if nilai <= 3 else "kuning" if nilai <= 6 else "merah"
     return None
@@ -105,7 +102,6 @@ def status_kebiasaan(kolom, nilai):
 
 KATA_STATUS = {
     "tidur": {"hijau": "pas", "kuning": "hampir pas", "merah": "perlu dibenahi"},
-    "olahraga": {"hijau": "cukup aktif", "kuning": "sedikit lagi", "merah": "masih kurang"},
     "stres": {"hijau": "tenang", "kuning": "sedang", "merah": "tinggi"},
 }
 
@@ -129,12 +125,12 @@ def data_dashboard(jumlah_hari=7, user_id=DEFAULT_USER_ID):
     # Tren: satu titik per tanggal; hari tanpa catatan bernilai null supaya garis grafik terputus
     tanggal = [mulai + timedelta(days=i) for i in range(jumlah_hari)]
     tren = {"tanggal": [t.isoformat() for t in tanggal]}
-    for kolom in ("tidur", "olahraga", "stres"):
+    for kolom in ("tidur", "stres"):
         tren[kolom] = [getattr(catatan[t], kolom) if t in catatan else None for t in tanggal]
 
     c = catatan.get(hari_ini)
     kartu = {}
-    for kolom in ("tidur", "olahraga", "stres"):
+    for kolom in ("tidur", "stres"):
         nilai = getattr(c, kolom) if c else None
         status = status_kebiasaan(kolom, nilai)
         kartu[kolom] = {"nilai": nilai, "status": status, "kata": kata_status(kolom, status)}
@@ -290,3 +286,39 @@ def sweet_spot(user_id=DEFAULT_USER_ID):
     else:
         hasil["insight"] = "Pola tidurmu belum terlihat, lanjutkan check-in."
     return hasil
+
+
+# ---------------------------------------------------------------------------
+# Kebiasaan persiapan dan riwayat check-in
+# ---------------------------------------------------------------------------
+
+def kebiasaan_persiapan(user_id=DEFAULT_USER_ID):
+    """Persentase sesi yang diselesaikan, serta perkiraan vs waktu nyata per jenis deadline."""
+    sesi = SesiPersiapan.query.filter(SesiPersiapan.user_id == user_id,
+                                      SesiPersiapan.status.in_(["selesai", "terlewat"])).all()
+    selesai = sum(1 for s in sesi if s.status == "selesai")
+    per_jenis = []
+    for kunci, nama in estimasi.JENIS.items():
+        # Hanya deadline selesai yang punya waktu tercatat
+        data = [(m, e) for m, e in estimasi.riwayat_jenis(kunci, user_id) if m > 0]
+        if data:
+            realisasi = sum(m for m, _ in data) / 60
+            perkiraan = sum(e for _, e in data)
+            per_jenis.append({"nama": nama, "jumlah": len(data), "estimasi": perkiraan,
+                              "realisasi": realisasi, "rasio": realisasi / perkiraan})
+    return {"selesai": selesai, "terlewat": len(sesi) - selesai,
+            "persen": round(selesai / len(sesi) * 100) if sesi else None, "jenis": per_jenis}
+
+
+def riwayat_checkin(user_id=DEFAULT_USER_ID):
+    """Catatan harian terbaru dulu, dengan hasil analisis ceritanya."""
+    daftar = (CatatanHarian.query.filter_by(user_id=user_id)
+              .order_by(CatatanHarian.tanggal.desc()).all())
+    return [{
+        "catatan": c,
+        "suasana": label_sentimen(c.sentimen) if c.cerita and c.sentimen is not None else None,
+        "pemicu": _daftar_pemicu(c.pemicu),
+        "kelas_stres": "" if c.stres is None else
+                       "stres-rendah" if c.stres <= 3 else "stres-sedang" if c.stres <= 6 else "stres-tinggi",
+    } for c in daftar]
+
