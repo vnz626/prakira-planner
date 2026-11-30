@@ -6,7 +6,7 @@ Perubahan skema:      flask db migrate -m "pesan"  lalu  flask db upgrade
 """
 
 import click
-from flask import Flask
+from flask import Flask, jsonify, request
 from flask_migrate import Migrate
 
 from config import Config
@@ -24,14 +24,24 @@ def create_app(config_class=Config):
 
     # Hubungkan SQLAlchemy dan Flask-Migrate ke aplikasi
     db.init_app(app)
+
+    # Upload melebihi MAX_CONTENT_LENGTH: balas dengan pesan yang jelas
+    @app.errorhandler(413)
+    def terlalu_besar(_):
+        pesan = "File terlalu besar (maksimal 10 MB)."
+        if request.path.startswith("/api/"):
+            return jsonify({"error": pesan}), 413
+        return pesan, 413
     migrate.init_app(app, db)
 
     # Daftarkan blueprint halaman dan API
     from routes.api import api_bp
     from routes.main import main_bp
     from routes.profil import profil_bp
+    from routes.rencana import rencana_bp
 
     app.register_blueprint(main_bp)
+    app.register_blueprint(rencana_bp)
     app.register_blueprint(profil_bp)
     app.register_blueprint(api_bp)
 

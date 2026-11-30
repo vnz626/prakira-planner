@@ -1,0 +1,109 @@
+{# Dialog tambah / edit deadline. Diisi rencana.js; dibuka lagi otomatis kalau validasi gagal. #}
+{% set gagal = dialog and dialog.nama == 'deadline' %}
+<dialog class="lembar lembar-lebar" id="dialog-deadline" aria-labelledby="judul-form-deadline"
+        data-url-tambah="{{ url_for('rencana.deadline_tambah') }}"
+        data-url-edit="{{ url_for('rencana.deadline_edit', id=0) }}"
+        data-url-selesai="{{ url_for('rencana.deadline_selesai', id=0) }}"
+        data-url-hapus="{{ url_for('rencana.deadline_hapus', id=0) }}"
+        data-url-pertemuan="{{ url_for('api.pertemuan') }}"
+        data-url-estimasi="{{ url_for('api.saran_estimasi') }}"
+        {% if gagal %}data-buka-otomatis data-isi='{{ dict(dialog.form.to_dict(), id=dialog.id)|tojson }}'{% endif %}>
+  <div class="lembar-pegangan" aria-hidden="true"></div>
+  <div class="lembar-isi">
+    <div class="lembar-kepala">
+      <h2 class="judul-kartu" id="judul-form-deadline">Tambah deadline</h2>
+      <button type="button" class="tombol-ikon" data-tutup-dialog aria-label="Tutup"><i class="ti ti-x ikon" aria-hidden="true"></i></button>
+    </div>
+
+    <form method="post" id="form-deadline" action="{{ url_for('rencana.deadline_tambah') }}">
+      <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
+      <label>Judul
+        <input type="text" name="judul" maxlength="150" required placeholder="Presentasi Jaringan Komputer">
+      </label>
+
+      <div class="baris-pilihan">
+        <fieldset>
+          <legend>Jenis</legend>
+          <div class="segmen segmen-radio">
+            {% for kunci, nama in jenis.items() %}
+              <label><input type="radio" name="jenis" value="{{ kunci }}"><span>{{ nama }}</span></label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Bobot</legend>
+          <div class="segmen segmen-radio">
+            {% for nilai, nama in [(1, 'Ringan'), (2, 'Sedang'), (3, 'Berat')] %}
+              <label><input type="radio" name="bobot" value="{{ nilai }}"><span>{{ nama }}</span></label>
+            {% endfor %}
+          </div>
+        </fieldset>
+      </div>
+
+      <fieldset>
+        <legend>Kapan?</legend>
+        <div class="pilihan-kartu">
+          <label><input type="radio" name="tempat" value="kelas"><span><b>Terjadi di kelas</b><small>Presentasi, kuis, ujian</small></span></label>
+          <label><input type="radio" name="tempat" value="kumpul"><span><b>Dikumpulkan</b><small>Tugas, laporan, makalah</small></span></label>
+        </div>
+        <div class="kotak-lembut" data-panel-tempat="kelas">
+          <div class="form-baris">
+            <label>Mata kuliah
+              <select name="jadwal_id">
+                <option value="">Pilih mata kuliah</option>
+                {% for j in jadwal %}
+                  <option value="{{ j.id }}" data-info="{{ j.jam_mulai.strftime('%H.%M') }}–{{ j.jam_selesai.strftime('%H.%M') }}{{ ' · ' ~ j.ruang if j.ruang }}">{{ j.matkul }} ({{ nama_hari[j.hari] }})</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label>Pertemuan
+              <select name="pertemuan"><option value="">Pilih mata kuliah dulu</option></select>
+            </label>
+          </div>
+          <p class="teks-pendukung" id="info-pertemuan">{{ 'Belum ada jadwal kuliah. Impor jadwal dulu.' if not jadwal }}</p>
+        </div>
+        <div class="kotak-lembut" data-panel-tempat="kumpul">
+          <div class="form-baris">
+            <label>Tanggal <input type="date" name="tanggal"></label>
+            <label>Jam <input type="time" name="jam" value="23:59"></label>
+          </div>
+        </div>
+      </fieldset>
+
+      <div class="kotak-estimasi">
+        <div class="estimasi-baris">
+          <label for="isian-estimasi">Perkiraan waktu persiapan</label>
+          <div class="pengatur">
+            <button type="button" data-geser="-0.5" aria-label="Kurangi setengah jam">−</button>
+            <input type="number" id="isian-estimasi" name="estimasi_jam" min="0.5" max="100" step="0.5" inputmode="decimal">
+            <span>jam</span>
+            <button type="button" data-geser="0.5" aria-label="Tambah setengah jam">+</button>
+          </div>
+        </div>
+        <p class="teks-pendukung" id="asal-estimasi" aria-live="polite"></p>
+      </div>
+
+      <label class="geser" id="baris-progres" hidden>
+        <span>Progres <output>0</output>%</span>
+        <input type="range" name="progres" min="0" max="100" step="5" value="0" disabled>
+      </label>
+
+      <p class="pratinjau-sesi" id="pratinjau-sesi" aria-live="polite"></p>
+    </form>
+
+    <div class="aksi-form">
+      <button type="submit" form="form-deadline" class="tombol-utama" id="tombol-simpan-deadline">Simpan dan susun rencana</button>
+      <button type="button" data-tutup-dialog>Batal</button>
+      <div class="dorong-kanan aksi-edit" id="aksi-edit-deadline" hidden>
+        <form method="post" id="form-selesai-deadline">
+          <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
+          <button type="submit" class="tombol-teks"><i class="ti ti-circle-check ikon" aria-hidden="true"></i><span>Tandai selesai</span></button>
+        </form>
+        <form method="post" id="form-hapus-deadline" data-konfirmasi="Hapus deadline ini beserta sesi persiapannya?">
+          <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
+          <button type="submit" class="tombol-teks tombol-bahaya"><i class="ti ti-trash ikon" aria-hidden="true"></i>Hapus</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</dialog>

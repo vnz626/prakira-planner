@@ -1,18 +1,16 @@
-"""Route halaman Prakira: Beranda, Rencana (jadwal + deadline), Insight, riwayat check-in.
+"""Route halaman Prakira: Beranda, Insight, dan riwayat check-in.
 
-Catatan: di tahap Rencana, halaman jadwal dan deadline digabung ke /rencana dan
-file ini dipecah menjadi blueprint per fitur.
+Jadwal, deadline, dan sesi persiapan ada di routes/rencana.py.
 """
 
-from datetime import date, datetime
+from datetime import datetime, timedelta
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
-from models import DEFAULT_USER_ID, CatatanHarian, Deadline, JadwalKuliah, Profil, db
-from services import beban
+from models import DEFAULT_USER_ID, CatatanHarian, Profil, db
+from services import beban, penjadwal, rencana, waktu
 from services import insight as layanan_insight  # nama 'insight' dipakai fungsi halaman /insight
 from services import jadwal as layanan_jadwal
-from services.jadwal import NAMA_HARI
 
 main_bp = Blueprint("main", __name__)
 
@@ -65,260 +63,32 @@ def validasi_catatan(form):
     }
 
 
-def validasi_deadline(form):
-    judul = (form.get("judul") or "").strip()
-    if not judul:
-        raise ValidasiError("Judul wajib diisi.")
-    if len(judul) > 150:
-        raise ValidasiError("Judul maksimal 150 karakter.")
-    return {
-        "judul": judul,
-        "tanggal": ambil_tanggal(form, "tanggal", "Tanggal"),
-        "bobot": ambil_angka(form, "bobot", "Bobot", 1, 3, bulat=True, wajib=True),
-    }
-
-
 # ---------------------------------------------------------------------------
 # Halaman
 # ---------------------------------------------------------------------------
 
 @main_bp.route("/")
 def dashboard():
-    # Beranda: prakiraan 7 hari, check-in, ringkasan hari ini, satu grafik tren.
+    # Beranda: peringatan, prakiraan 7 hari, kegiatan hari ini, check-in, ringkasan, tren.
+    penjadwal.susun_harian_jika_perlu()
+    return render_template("dashboard.html", **data_beranda())
+
+
+def data_beranda():
     prakiraan = beban.prakiraan_beban()
     profil = db.session.get(Profil, DEFAULT_USER_ID)
-    return render_template(
-        "dashboard.html",
-        nama=profil.nama if profil else "Mahasiswa",
-        data=layanan_insight.data_dashboard(7),
-        prakiraan=prakiraan,
-        peringatan=beban.peringatan_dini(prakiraan),
-    )
-
-
-# ---------------------------------------------------------------------------
-# Jadwal kuliah: input manual, impor CSV/Excel/.ics, edit, hapus
-# ---------------------------------------------------------------------------
-
-def _jadwal_atau_404(id):
-    return JadwalKuliah.query.filter_by(id=id, user_id=DEFAULT_USER_ID).first_or_404()
-
-
-def _ambil_semester(form):
-    semester = (form.get("semester") or "").strip() or None
-    if semester and len(semester) > 20:
-        raise ValidasiError("Semester maksimal 20 karakter.")
-    return semester
-
-
-def validasi_jadwal_manual(form):
-    try:
-        sesi = layanan_jadwal.validasi_sesi({
-            "matkul": form.get("matkul"),
-            "hari": form.get("hari"),
-            "jam_mulai": form.get("jam_mulai"),
-            "jam_selesai": form.get("jam_selesai"),
-            "ruang": form.get("ruang"),
-        })
-    except ValueError as e:
-        pesan = str(e)
-        raise ValidasiError(pesan[:1].upper() + pesan[1:] + ".")
-    return sesi, _ambil_semester(form)
-
-
-MENIT_PER_BARIS = 30  # satu baris grid jadwal = 30 menit
-
-
-def _susun_grid_minggu(daftar):
-    """Data tampilan grid mingguan: hari yang ditampilkan, rentang jam, dan posisi tiap blok kuliah."""
-    hari_tampil = list(range(5))  # Senin-Jumat selalu tampil, Sabtu hanya jika ada kuliah
-    if any(j.hari == 5 for j in daftar):
-        hari_tampil.append(5)
-
-    menit = lambda t: t.hour * 60 + t.minute  # noqa: E731
-    jam_awal = min([7] + [j.jam_mulai.hour for j in daftar])
-    jam_akhir = max([17] + [-(-menit(j.jam_selesai) // 60) for j in daftar])  # dibulatkan ke atas
-
-    # Warna konsisten per mata kuliah (4 warna bergantian)
-    urutan_matkul = list(dict.fromkeys(j.matkul for j in sorted(daftar, key=lambda j: (j.hari, j.jam_mulai))))
-    warna = {m: i % 4 for i, m in enumerate(urutan_matkul)}
-
-    hari = []
-    for h in hari_tampil:
-        sesi = sorted((j for j in daftar if j.hari == h), key=lambda j: j.jam_mulai)
-        blok = [{
-            "id": j.id, "matkul": j.matkul, "ruang": j.ruang, "warna": warna[j.matkul],
-            "mulai": j.jam_mulai.strftime("%H.%M"), "selesai": j.jam_selesai.strftime("%H.%M"),
-            "pagi": j.jam_mulai < layanan_jadwal.BATAS_KULIAH_PAGI,
-            # +2: baris 1 adalah kepala hari
-            "baris": (menit(j.jam_mulai) - jam_awal * 60) // MENIT_PER_BARIS + 2,
-            "rentang": max(1, -(-(menit(j.jam_selesai) - menit(j.jam_mulai)) // MENIT_PER_BARIS)),
-        } for j in sesi]
-        ringkas = layanan_jadwal.hitung_beban_dari_sesi(sesi)
-        hari.append({"indeks": h, "nama": NAMA_HARI[h], "blok": blok, "jam_kuliah": ringkas["jam_kuliah"]})
-
+    hari_ini = waktu.hari_ini()
+    libur = rencana.libur_pengguna()
+    kartu = [rencana.kartu_deadline(d, hari_ini, libur) for d in rencana.deadline_aktif_urut()]
+    senin = hari_ini - timedelta(days=hari_ini.weekday())
+    jadwal = layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif())
     return {
-        "hari": hari,
-        "jam": list(range(jam_awal, jam_akhir)),
-        "jumlah_baris": (jam_akhir - jam_awal) * 60 // MENIT_PER_BARIS,
-        "baris_per_jam": 60 // MENIT_PER_BARIS,
+        "nama": profil.nama if profil else "Mahasiswa",
+        "data": layanan_insight.data_dashboard(7),
+        "prakiraan": prakiraan,
+        "peringatan": rencana.peringatan(kartu, prakiraan, hari_ini),
+        "kegiatan": rencana.data_minggu(senin, jadwal)["hari"][hari_ini.weekday()]["kegiatan"],
     }
-
-
-def _render_jadwal(form=None, status=200):
-    # Halaman bisa menampilkan semester lain lewat ?semester=...; default semester aktif
-    aktif = layanan_jadwal.semester_aktif()
-    semua_semester = layanan_jadwal.daftar_semester()
-    dipilih = request.args.get("semester", aktif)
-    if dipilih not in semua_semester:
-        dipilih = aktif
-    daftar = layanan_jadwal.jadwal_semester(dipilih)
-    hari_ini = date.today()
-    deadline_dekat = (
-        Deadline.query.filter(Deadline.user_id == DEFAULT_USER_ID, Deadline.selesai.is_(False),
-                              Deadline.tanggal >= hari_ini)
-        .order_by(Deadline.tanggal)
-        .limit(4)
-        .all()
-    )
-    # Dialog impor dibuka lagi (di tab yang sama) jika kiriman form gagal validasi
-    aksi_gagal = request.form.get("aksi") if request.method == "POST" and status >= 400 else None
-    return (
-        render_template(
-            "jadwal.html",
-            daftar=daftar,
-            grid=_susun_grid_minggu(daftar),
-            hari_ini=hari_ini,
-            deadline_dekat=deadline_dekat,
-            semester_dipilih=dipilih,
-            semester_aktif=aktif,
-            semua_semester=semua_semester,
-            form=form or {"semester": aktif or ""},
-            aksi_gagal=aksi_gagal,
-            nama_hari=NAMA_HARI,
-            nama_bulan=layanan_insight.NAMA_BULAN,
-        ),
-        status,
-    )
-
-
-@main_bp.route("/jadwal")
-def jadwal_lama():
-    """Alamat lama, dialihkan ke halaman Rencana."""
-    return redirect(url_for("main.jadwal", **request.args))
-
-
-@main_bp.route("/rencana", methods=["GET", "POST"])
-def jadwal():
-    # Sementara Rencana berisi halaman jadwal lama; digabung dengan deadline di tahap Rencana
-    if request.method == "GET":
-        return _render_jadwal()
-
-    aksi = request.form.get("aksi")
-
-    if aksi == "manual":
-        try:
-            sesi, semester = validasi_jadwal_manual(request.form)
-        except ValidasiError as e:
-            flash(str(e), "error")
-            return _render_jadwal(form=request.form, status=400)
-        ditambah, _ = layanan_jadwal.simpan_jadwal([sesi], semester)
-        flash("Jadwal ditambahkan." if ditambah else "Jadwal itu sudah ada.", "sukses" if ditambah else "error")
-        return redirect(url_for("main.jadwal"))
-
-    if aksi == "impor":
-        berkas = request.files.get("berkas")
-        try:
-            semester = _ambil_semester(request.form)
-            if not berkas or not berkas.filename:
-                raise ValidasiError("Pilih file jadwal dulu (.csv, .xlsx, atau .ics).")
-        except ValidasiError as e:
-            flash(str(e), "error")
-            return _render_jadwal(status=400)
-
-        sesi, errors = layanan_jadwal.parse_file(berkas.read(), berkas.filename)
-        for pesan in errors[:10]:  # tampilkan maksimal 10 error supaya tidak membanjiri halaman
-            flash(pesan, "error")
-        if len(errors) > 10:
-            flash(f"... dan {len(errors) - 10} error lainnya.", "error")
-        if not sesi:
-            flash("Tidak ada jadwal yang bisa diimpor dari file itu.", "error")
-            return _render_jadwal(status=400)
-
-        ditambah, duplikat = layanan_jadwal.simpan_jadwal(sesi, semester)
-        flash(f"Impor selesai: {ditambah} sesi ditambahkan, {duplikat} duplikat dilewati.", "sukses")
-        return redirect(url_for("main.jadwal"))
-
-    if aksi == "krs":
-        # Simpan hasil pratinjau teks KRS (sudah dicek/diedit user di tabel pratinjau)
-        try:
-            semester = _ambil_semester(request.form)
-        except ValidasiError as e:
-            flash(str(e), "error")
-            return _render_jadwal(status=400)
-
-        kolom = ["matkul", "hari", "jam_mulai", "jam_selesai", "ruang"]
-        nilai = {k: request.form.getlist(k) for k in kolom}
-        jumlah = len(nilai["matkul"])
-        if jumlah == 0 or any(len(v) != jumlah for v in nilai.values()):
-            flash("Tidak ada jadwal dari pratinjau yang bisa disimpan.", "error")
-            return _render_jadwal(status=400)
-
-        sesi, errors = [], []
-        for i in range(jumlah):
-            try:
-                sesi.append(layanan_jadwal.validasi_sesi({k: nilai[k][i] for k in kolom}))
-            except ValueError as e:
-                errors.append(f"Baris {i + 1} ({nilai['matkul'][i] or 'tanpa nama'}): {e}")
-        for pesan in errors:
-            flash(pesan, "error")
-        if not sesi:
-            return _render_jadwal(status=400)
-
-        ditambah, duplikat = layanan_jadwal.simpan_jadwal(sesi, semester)
-        flash(f"Jadwal dari KRS disimpan: {ditambah} sesi ditambahkan, {duplikat} duplikat dilewati.", "sukses")
-        return redirect(url_for("main.jadwal"))
-
-    flash("Aksi tidak dikenal.", "error")
-    return _render_jadwal(status=400)
-
-
-@main_bp.route("/jadwal/<int:id>/edit", methods=["GET", "POST"])
-def jadwal_edit(id):
-    item = _jadwal_atau_404(id)
-    if request.method == "POST":
-        try:
-            sesi, semester = validasi_jadwal_manual(request.form)
-        except ValidasiError as e:
-            flash(str(e), "error")
-            return render_template("jadwal_form.html", form=request.form, item=item, nama_hari=NAMA_HARI), 400
-
-        for kolom, nilai in sesi.items():
-            setattr(item, kolom, nilai)
-        item.semester = semester
-        db.session.commit()
-        flash("Jadwal diperbarui.", "sukses")
-        return redirect(url_for("main.jadwal", semester=item.semester))
-
-    form = {
-        "matkul": item.matkul,
-        "hari": str(item.hari),
-        "jam_mulai": item.jam_mulai.strftime("%H:%M"),
-        "jam_selesai": item.jam_selesai.strftime("%H:%M"),
-        "ruang": item.ruang or "",
-        "semester": item.semester or "",
-    }
-    return render_template("jadwal_form.html", form=form, item=item, nama_hari=NAMA_HARI)
-
-
-@main_bp.route("/jadwal/<int:id>/hapus", methods=["POST"])
-def jadwal_hapus(id):
-    item = _jadwal_atau_404(id)
-    semester = item.semester
-    db.session.delete(item)
-    db.session.commit()
-    flash(f"Jadwal {item.matkul} ({NAMA_HARI[item.hari]}) dihapus.", "sukses")
-    return redirect(url_for("main.jadwal", semester=semester))
 
 
 @main_bp.route("/insight")
@@ -371,7 +141,7 @@ def riwayat_tambah():
         flash("Catatan tersimpan.", "sukses")
         return redirect(url_for("main.riwayat"))
 
-    form = {"tanggal": date.today().isoformat()}
+    form = {"tanggal": waktu.hari_ini().isoformat()}
     return render_template("riwayat_form.html", form=form, catatan=None)
 
 
@@ -409,82 +179,3 @@ def riwayat_hapus(id):
     db.session.commit()
     flash(f"Catatan {catatan.tanggal:%d-%m-%Y} dihapus.", "sukses")
     return redirect(url_for("main.riwayat"))
-
-
-# ---------------------------------------------------------------------------
-# Deadline (CRUD + tandai selesai)
-# ---------------------------------------------------------------------------
-
-def _deadline_atau_404(id):
-    return Deadline.query.filter_by(id=id, user_id=DEFAULT_USER_ID).first_or_404()
-
-
-@main_bp.route("/deadline", methods=["GET", "POST"])
-def deadline():
-    form = {"bobot": "2"}
-    status = 200
-    if request.method == "POST":  # tambah deadline baru
-        try:
-            data = validasi_deadline(request.form)
-        except ValidasiError as e:
-            flash(str(e), "error")
-            form, status = request.form, 400
-        else:
-            db.session.add(Deadline(user_id=DEFAULT_USER_ID, **data))
-            db.session.commit()
-            flash("Deadline ditambahkan.", "sukses")
-            return redirect(url_for("main.deadline"))
-
-    # Yang belum selesai diurutkan dari yang terdekat, lalu yang sudah selesai
-    aktif = (
-        Deadline.query.filter_by(user_id=DEFAULT_USER_ID, selesai=False)
-        .order_by(Deadline.tanggal)
-        .all()
-    )
-    selesai = (
-        Deadline.query.filter_by(user_id=DEFAULT_USER_ID, selesai=True)
-        .order_by(Deadline.tanggal.desc())
-        .all()
-    )
-    return (
-        render_template("deadline.html", aktif=aktif, selesai=selesai, form=form, hari_ini=date.today()),
-        status,
-    )
-
-
-@main_bp.route("/deadline/<int:id>/edit", methods=["GET", "POST"])
-def deadline_edit(id):
-    item = _deadline_atau_404(id)
-    if request.method == "POST":
-        try:
-            data = validasi_deadline(request.form)
-        except ValidasiError as e:
-            flash(str(e), "error")
-            return render_template("deadline_form.html", form=request.form, item=item), 400
-
-        for kolom, nilai in data.items():
-            setattr(item, kolom, nilai)
-        db.session.commit()
-        flash("Deadline diperbarui.", "sukses")
-        return redirect(url_for("main.deadline"))
-
-    form = {"judul": item.judul, "tanggal": item.tanggal.isoformat(), "bobot": str(item.bobot)}
-    return render_template("deadline_form.html", form=form, item=item)
-
-
-@main_bp.route("/deadline/<int:id>/selesai", methods=["POST"])
-def deadline_selesai(id):
-    item = _deadline_atau_404(id)
-    item.selesai = not item.selesai  # bisa ditandai selesai atau dibatalkan
-    db.session.commit()
-    flash(f"'{item.judul}' " + ("ditandai selesai." if item.selesai else "dibuka lagi."), "sukses")
-    return redirect(url_for("main.deadline"))
-
-
-@main_bp.route("/deadline/<int:id>/hapus", methods=["POST"])
-def deadline_hapus(id):
-    item = _deadline_atau_404(id)
-    db.session.delete(item)
-    db.session.commit()
-    flash(f"Deadline '{item.judul}' dihapus.", "sukses")
-    return redirect(url_for("main.deadline"))

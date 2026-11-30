@@ -3,7 +3,7 @@
 Sumber jadwal yang didukung di sini:
 - CSV / Excel dengan kolom: matkul, hari, jam_mulai, jam_selesai, ruang
 - file .ics (misalnya ekspor Google Calendar)
-Parsing teks KRS lewat LLM ada di tahap 7.
+Teks, foto, dan PDF KRS dibaca di services/impor_krs.py.
 
 Setiap parser mengembalikan (daftar_sesi, daftar_error). Satu sesi berupa dict:
     {"matkul": str, "hari": 0-5, "jam_mulai": time, "jam_selesai": time, "ruang": str|None}
@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import pandas as pd
 
 from models import DEFAULT_USER_ID, JadwalKuliah, db
+from services import waktu
 
 NAMA_HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
 
@@ -190,53 +191,6 @@ def parse_ics(isi_file):
 BATAS_TEKS_KRS = 8000  # karakter; teks KRS satu semester jauh di bawah ini
 
 
-def parse_krs(teks):
-    """Mengubah teks KRS/SIAKAD yang ditempel menjadi daftar sesi lewat LLM.
-
-    Hasil LLM divalidasi ulang dengan validasi_sesi(), jadi data yang salah
-    tidak ikut tersimpan. Mengembalikan (daftar_sesi, daftar_error, penyedia).
-    Melempar llm.LLMError jika LLM tidak tersedia atau jawabannya rusak.
-    """
-    from services import llm
-
-    data, penyedia = llm.chat_json(
-        [
-            {"role": "system", "content": llm.PROMPT_KRS},
-            {"role": "user", "content": teks[:BATAS_TEKS_KRS]},
-        ],
-        temperature=0,
-        max_tokens=2048,
-        timeout=30,
-    )
-    baris = data.get("jadwal")
-    if not isinstance(baris, list):
-        raise llm.LLMError("jawaban LLM tidak berisi daftar 'jadwal'")
-
-    sesi, errors = [], []
-    for i, item in enumerate(baris, start=1):
-        if not isinstance(item, dict):
-            errors.append(f"Baris {i}: format tidak dikenali")
-            continue
-        try:
-            sesi.append(validasi_sesi(item))
-        except ValueError as e:
-            nama = str(item.get("matkul") or "").strip() or f"baris {i}"
-            errors.append(f"{nama}: {e}")
-    return sesi, errors, penyedia
-
-
-def sesi_ke_json(sesi):
-    """Sesi (dengan objek time) diubah menjadi dict yang bisa dikirim sebagai JSON."""
-    return {
-        "matkul": sesi["matkul"],
-        "hari": sesi["hari"],
-        "hari_nama": NAMA_HARI[sesi["hari"]],
-        "jam_mulai": sesi["jam_mulai"].strftime("%H:%M"),
-        "jam_selesai": sesi["jam_selesai"].strftime("%H:%M"),
-        "ruang": sesi["ruang"],
-    }
-
-
 def parse_file(isi_file, nama_file):
     """Memilih parser sesuai ekstensi file."""
     if nama_file.lower().endswith(".ics"):
@@ -351,6 +305,19 @@ def hitung_beban_kuliah(tanggal, user_id=DEFAULT_USER_ID, jadwal=None):
         jadwal = jadwal_semester(semester_aktif(user_id), user_id)
     sesi = [j for j in jadwal if j.hari == tanggal.weekday()]
     return hitung_beban_dari_sesi(sesi)
+
+
+def daftar_pertemuan(jadwal_id, mulai=None, jumlah=16, user_id=DEFAULT_USER_ID):
+    """Tanggal-tanggal pertemuan sebuah jadwal kuliah mulai `mulai` (default hari ini),
+    yaitu setiap tanggal yang weekday-nya sama dengan jadwal.hari.
+    Dipakai untuk pilihan 'Pertemuan' di dialog deadline.
+    """
+    item = JadwalKuliah.query.filter_by(id=jadwal_id, user_id=user_id).first()
+    if item is None:
+        return []
+    mulai = mulai or waktu.hari_ini()
+    pertama = mulai + timedelta(days=(item.hari - mulai.weekday()) % 7)
+    return [pertama + timedelta(weeks=i) for i in range(jumlah)]
 
 
 def beban_kuliah_rentang(mulai, jumlah_hari, user_id=DEFAULT_USER_ID):

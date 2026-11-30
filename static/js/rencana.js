@@ -1,0 +1,334 @@
+// Halaman Rencana: pilih hari, tampilan Minggu/Hari, sorot deadline, dialog deadline/jadwal/sesi,
+// geser sesi (drag & drop), dan tandai selesai. Setelah sesi diubah, isi halaman dimuat ulang
+// dari server tanpa pindah halaman.
+(function () {
+  "use strict";
+
+  const TINGGI_JAM = 48; // sama dengan services/rencana.py
+  const isi = () => document.getElementById("isi-rencana");
+  const infoMelayang = document.getElementById("info-rencana");
+  const keadaan = { hari: Number(isi().dataset.dipilih), tampilan: "minggu", sorot: null };
+
+  const angka = (x) => String(Math.round(x * 10) / 10).replace(".", ",");
+  const urlId = (templat, id) => templat.replace(/\/0(?=\/|$)/, "/" + id);
+
+  let timerInfo = null;
+  function beriTahu(teks) {
+    infoMelayang.textContent = teks;
+    infoMelayang.hidden = false;
+    clearTimeout(timerInfo);
+    timerInfo = setTimeout(() => { infoMelayang.hidden = true; }, 5000);
+  }
+
+  // ---------- Keadaan tampilan (dipasang lagi setelah isi dimuat ulang) ----------
+  function terapkan() {
+    document.querySelectorAll("[data-pilih-hari]").forEach((t) =>
+      t.setAttribute("aria-pressed", String(Number(t.dataset.pilihHari) === keadaan.hari)));
+    [["[data-kolom]", "kolom"], ["[data-panel-hari]", "panelHari"], ["[data-agenda-hari]", "agendaHari"]]
+      .forEach(([pilih, kunci]) => document.querySelectorAll(pilih).forEach((el) =>
+        el.classList.toggle("dipilih", Number(el.dataset[kunci]) === keadaan.hari)));
+
+    const papan = document.getElementById("papan");
+    papan.classList.toggle("mode-hari", keadaan.tampilan === "hari");
+    document.querySelectorAll("[data-tampilan]").forEach((t) =>
+      t.setAttribute("aria-pressed", String(t.dataset.tampilan === keadaan.tampilan)));
+
+    if (keadaan.sorot && !document.querySelector(`[data-sorot="${keadaan.sorot}"]`)) keadaan.sorot = null;
+    document.querySelectorAll("[data-sorot]").forEach((t) =>
+      t.setAttribute("aria-pressed", String(t.dataset.sorot === keadaan.sorot)));
+    // Saat satu deadline disorot, blok lain diredupkan
+    papan.querySelectorAll(".blok, .blok-tenggat, .baris-hp").forEach((el) =>
+      el.classList.toggle("redup", Boolean(keadaan.sorot) && el.dataset.dl !== keadaan.sorot));
+  }
+
+  async function muatUlang() {
+    const r = await fetch(location.href, { headers: { "X-Requested-With": "fetch" } });
+    const dokumen = new DOMParser().parseFromString(await r.text(), "text/html");
+    const baru = dokumen.getElementById("isi-rencana");
+    if (!r.ok || !baru) { location.reload(); return; }
+    const gulung = window.scrollY;
+    isi().replaceWith(baru);
+    window.scrollTo(0, gulung);
+    terapkan();
+  }
+
+  // ---------- PATCH sesi ----------
+  const dialogSesi = document.getElementById("dialog-sesi");
+  const errorSesi = document.getElementById("error-sesi");
+
+  async function ubahSesi(id, badan, pesanSukses) {
+    try {
+      const r = await fetch(urlId(dialogSesi.dataset.url, id), {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(badan),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || "Perubahan gagal disimpan.");
+      if (dialogSesi.open) dialogSesi.close();
+      await muatUlang();
+      beriTahu(pesanSukses + (badan.selesai !== undefined ? ` Progres sekarang ${data.progres}%.` : ""));
+    } catch (e) {
+      const pesan = e instanceof TypeError ? "Gagal menghubungi server. Coba lagi ya." : e.message;
+      if (dialogSesi.open) { errorSesi.textContent = pesan; errorSesi.hidden = false; }
+      else { await muatUlang(); beriTahu(pesan); }
+    }
+  }
+
+  let sesiAktif = null;
+  function bukaSesi(data) {
+    sesiAktif = data;
+    errorSesi.hidden = true;
+    document.getElementById("judul-sesi").textContent = data.label;
+    const tgl = new Date(data.tanggal + "T00:00:00")
+      .toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
+    document.getElementById("info-sesi").textContent =
+      `${tgl}, ${data.sub}. Untuk ${data.judul}.` + (data.selesai ? " Sudah selesai." : "");
+    document.getElementById("sesi-selesai").textContent = data.selesai ? "Batalkan selesai" : "Tandai selesai";
+    const kunci = document.getElementById("sesi-kunci");
+    kunci.textContent = data.dikunci ? "Buka kunci" : "Kunci di sini";
+    kunci.hidden = data.selesai;
+    const form = document.getElementById("form-pindah");
+    form.hidden = data.selesai;
+    form.elements.tanggal.value = data.tanggal;
+    form.elements.jam_mulai.value = data.jam;
+    dialogSesi.showModal();
+  }
+
+  document.getElementById("sesi-selesai").addEventListener("click", () =>
+    ubahSesi(sesiAktif.id, { selesai: !sesiAktif.selesai },
+      sesiAktif.selesai ? "Centang dibatalkan." : "Sesi selesai."));
+  document.getElementById("sesi-kunci").addEventListener("click", () =>
+    ubahSesi(sesiAktif.id, { dikunci: !sesiAktif.dikunci },
+      sesiAktif.dikunci ? "Kunci dibuka, rencana disusun ulang." : "Sesi dikunci."));
+  document.getElementById("form-pindah").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    ubahSesi(sesiAktif.id, { tanggal: f.tanggal.value, jam_mulai: f.jam_mulai.value }, "Sesi dipindah dan dikunci.");
+  });
+
+  // ---------- Drag & drop sesi di grid ----------
+  let geser = null;
+  let abaikanKlik = false;
+
+  document.addEventListener("pointerdown", (e) => {
+    const el = e.target.closest(".kolom-waktu .blok-sesi:not(.selesai)");
+    if (!el || e.button !== 0) return;
+    const kotak = el.getBoundingClientRect();
+    geser = { el, x: e.clientX, y: e.clientY, selisihY: e.clientY - kotak.top, aktif: false };
+    el.setPointerCapture(e.pointerId);
+  });
+
+  document.addEventListener("pointermove", (e) => {
+    if (!geser) return;
+    const dx = e.clientX - geser.x, dy = e.clientY - geser.y;
+    if (!geser.aktif && Math.hypot(dx, dy) < 6) return;
+    geser.aktif = true;
+    geser.el.classList.add("digeser");
+    geser.el.style.transform = `translate(${dx}px, ${dy}px)`;
+  });
+
+  function akhiriGeser(e, batal) {
+    if (!geser) return;
+    const { el, aktif, selisihY } = geser;
+    geser = null;
+    if (!aktif) return;
+    abaikanKlik = true;
+    setTimeout(() => { abaikanKlik = false; }, 50);
+    el.classList.remove("digeser");
+    el.style.transform = "";
+    if (batal) return;
+    const kolom = document.elementsFromPoint(e.clientX, e.clientY)
+      .map((x) => x.closest(".kolom-waktu")).find(Boolean);
+    if (!kolom) return;
+    const atas = e.clientY - kolom.getBoundingClientRect().top - selisihY;
+    const jamAwal = Number(document.getElementById("papan").dataset.jamAwal);
+    let menit = jamAwal * 60 + Math.round((atas / TINGGI_JAM) * 2) * 30; // kelipatan 30 menit
+    menit = Math.min(Math.max(menit, 0), 23 * 60 + 30);
+    const jam = String(Math.floor(menit / 60)).padStart(2, "0") + ":" + String(menit % 60).padStart(2, "0");
+    const data = JSON.parse(el.dataset.sesi);
+    if (data.tanggal === kolom.dataset.tanggal && data.jam === jam) return;
+    ubahSesi(data.id, { tanggal: kolom.dataset.tanggal, jam_mulai: jam }, "Sesi dipindah dan dikunci.");
+  }
+  document.addEventListener("pointerup", (e) => akhiriGeser(e, false));
+  document.addEventListener("pointercancel", (e) => akhiriGeser(e, true));
+
+  // ---------- Dialog deadline ----------
+  const dialogDl = document.getElementById("dialog-deadline");
+  const formDl = document.getElementById("form-deadline");
+  const pilihMatkul = formDl.elements.jadwal_id;
+  const pilihPertemuan = formDl.elements.pertemuan;
+  const isianEstimasi = formDl.elements.estimasi_jam;
+  const isianProgres = formDl.elements.progres;
+  let modeEdit = false;
+
+  const nilaiRadio = (nama) => formDl.elements[nama].value;
+  const setRadio = (nama, nilai) =>
+    formDl.querySelectorAll(`input[name="${nama}"]`).forEach((r) => { r.checked = r.value === String(nilai); });
+
+  function tampilkanTempat() {
+    const tempat = nilaiRadio("tempat");
+    dialogDl.querySelectorAll("[data-panel-tempat]").forEach((p) => {
+      const aktif = p.dataset.panelTempat === tempat;
+      p.hidden = !aktif;
+    });
+    pilihMatkul.required = pilihPertemuan.required = tempat === "kelas";
+    formDl.elements.tanggal.required = tempat === "kumpul";
+    pratinjau();
+  }
+
+  // Daftar pertemuan sengaja tidak memilih otomatis: presentasi bisa masih beberapa minggu lagi
+  async function muatPertemuan(terpilih) {
+    const info = document.getElementById("info-pertemuan");
+    const opsi = pilihMatkul.selectedOptions[0];
+    info.textContent = pilihMatkul.value ? `Jam otomatis dari jadwal: ${opsi.dataset.info}` : "";
+    pilihPertemuan.replaceChildren(new Option(pilihMatkul.value ? "Pilih pertemuan" : "Pilih mata kuliah dulu", ""));
+    if (!pilihMatkul.value) return pratinjau();
+    try {
+      const r = await fetch(`${dialogDl.dataset.urlPertemuan}?jadwal_id=${pilihMatkul.value}`);
+      (await r.json()).pertemuan.forEach((p) => pilihPertemuan.add(new Option(p.teks, p.tanggal)));
+      // Saat mengedit, pertemuan lama yang sudah lewat tetap bisa dipilih
+      if (terpilih && !Array.from(pilihPertemuan.options).some((o) => o.value === terpilih)) {
+        pilihPertemuan.add(new Option(terpilih, terpilih), 1);
+      }
+      pilihPertemuan.value = terpilih || "";
+    } catch (e) {
+      info.textContent = "Gagal memuat daftar pertemuan. Coba pilih lagi.";
+    }
+    pratinjau();
+  }
+
+  async function muatEstimasi(pakaiSaran) {
+    const asal = document.getElementById("asal-estimasi");
+    try {
+      const r = await fetch(`${dialogDl.dataset.urlEstimasi}?jenis=${nilaiRadio("jenis")}&bobot=${nilaiRadio("bobot")}`);
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+      asal.textContent = data.kalimat;
+      if (pakaiSaran) isianEstimasi.value = data.saran;
+    } catch (e) {
+      asal.textContent = "";
+    }
+    pratinjau();
+  }
+
+  // Jumlah blok mengikuti aturan pemecahan di services/penjadwal.py (60-120 menit)
+  function jumlahBlok(menit) {
+    let n = 0;
+    while (menit > 0) {
+      let blok = menit;
+      if (menit > 120) blok = menit - 90 < 60 ? menit - 60 : 90;
+      menit -= blok;
+      n += 1;
+    }
+    return n;
+  }
+
+  function pratinjau() {
+    const el = document.getElementById("pratinjau-sesi");
+    const jam = Number(isianEstimasi.value) || 0;
+    const progres = modeEdit ? Number(isianProgres.value) : 0;
+    const sisa = jam * (100 - progres) / 100;
+    const sesi = jumlahBlok(Math.ceil(sisa * 2) * 30);
+    const tempat = nilaiRadio("tempat");
+    const tanggal = tempat === "kelas" ? pilihPertemuan.value : formDl.elements.tanggal.value;
+    const batas = tanggal
+      ? new Date(tanggal + "T00:00:00").toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short" })
+      : "tenggat";
+    el.textContent = sesi
+      ? `Sisa sekitar ${angka(sisa)} jam akan dibagi jadi kira-kira ${sesi} sesi persiapan di hari-hari yang lebih ringan sebelum ${batas}.`
+      : "Tidak ada sisa persiapan yang perlu dijadwalkan.";
+  }
+
+  function bukaDeadline(data, pakaiSaran) {
+    modeEdit = Boolean(data && data.id);
+    formDl.reset();
+    const nilai = Object.assign({ judul: "", jenis: "tugas", bobot: 2, tempat: "kumpul", jadwal_id: "",
+      tanggal: "", jam: "23:59", estimasi_jam: "", progres: 0 }, data || {});
+    ["judul", "tanggal", "jam", "estimasi_jam"].forEach((n) => { formDl.elements[n].value = nilai[n]; });
+    setRadio("jenis", nilai.jenis);
+    setRadio("bobot", nilai.bobot);
+    setRadio("tempat", nilai.tempat);
+    pilihMatkul.value = String(nilai.jadwal_id || "");
+
+    document.getElementById("judul-form-deadline").textContent = modeEdit ? "Edit deadline" : "Tambah deadline";
+    formDl.action = modeEdit ? urlId(dialogDl.dataset.urlEdit, nilai.id) : dialogDl.dataset.urlTambah;
+    document.getElementById("baris-progres").hidden = !modeEdit;
+    isianProgres.disabled = !modeEdit;
+    isianProgres.step = Number(nilai.progres) % 5 ? 1 : 5;
+    isianProgres.value = nilai.progres;
+    document.querySelector("#baris-progres output").textContent = nilai.progres;
+
+    const aksi = document.getElementById("aksi-edit-deadline");
+    aksi.hidden = !modeEdit;
+    if (modeEdit) {
+      document.getElementById("form-selesai-deadline").action = urlId(dialogDl.dataset.urlSelesai, nilai.id);
+      document.getElementById("form-hapus-deadline").action = urlId(dialogDl.dataset.urlHapus, nilai.id);
+      document.querySelector("#form-selesai-deadline span").textContent = nilai.selesai ? "Buka lagi" : "Tandai selesai";
+    }
+    tampilkanTempat();
+    const pertemuan = nilai.pertemuan || (nilai.tempat === "kelas" ? nilai.tanggal : "");
+    muatPertemuan(pertemuan);
+    muatEstimasi(pakaiSaran);
+    if (!dialogDl.open) dialogDl.showModal();
+  }
+
+  formDl.addEventListener("change", (e) => {
+    if (e.target.name === "jenis") {
+      // Default: kuis, presentasi, dan ujian terjadi di kelas; sisanya dikumpulkan
+      setRadio("tempat", ["kuis", "presentasi", "ujian"].includes(e.target.value) ? "kelas" : "kumpul");
+      tampilkanTempat();
+      muatEstimasi(true);
+    } else if (e.target.name === "bobot") muatEstimasi(true);
+    else if (e.target.name === "tempat") tampilkanTempat();
+    else if (e.target.name === "jadwal_id") muatPertemuan("");
+    else pratinjau();
+  });
+  formDl.addEventListener("input", (e) => {
+    if (e.target === isianProgres) document.querySelector("#baris-progres output").textContent = e.target.value;
+    if (e.target === isianProgres || e.target === isianEstimasi) pratinjau();
+  });
+  dialogDl.querySelectorAll("[data-geser]").forEach((t) => t.addEventListener("click", () => {
+    const baru = (Number(isianEstimasi.value) || 0) + Number(t.dataset.geser);
+    isianEstimasi.value = Math.min(100, Math.max(0.5, Math.round(baru * 2) / 2));
+    pratinjau();
+  }));
+
+  // ---------- Dialog edit jadwal ----------
+  const dialogJadwal = document.getElementById("dialog-jadwal");
+  function bukaJadwal(id, data) {
+    const form = document.getElementById("form-jadwal");
+    Object.entries(data).forEach(([nama, nilai]) => {
+      if (form.elements[nama]) form.elements[nama].value = nilai;
+    });
+    form.action = urlId(dialogJadwal.dataset.url, id);
+    document.getElementById("form-hapus-jadwal").action = urlId(dialogJadwal.dataset.urlHapus, id);
+    dialogJadwal.showModal();
+  }
+
+  // ---------- Klik (delegasi, supaya tetap jalan setelah isi dimuat ulang) ----------
+  document.addEventListener("click", (e) => {
+    if (abaikanKlik) { e.preventDefault(); return; }
+    const t = (pilih) => e.target.closest(pilih);
+    let el;
+    if ((el = t("[data-pilih-hari]"))) { keadaan.hari = Number(el.dataset.pilihHari); terapkan(); }
+    else if ((el = t("[data-tampilan]"))) { keadaan.tampilan = el.dataset.tampilan; terapkan(); }
+    else if ((el = t("[data-sorot]"))) {
+      keadaan.sorot = keadaan.sorot === el.dataset.sorot ? null : el.dataset.sorot;
+      terapkan();
+    } else if ((el = t("[data-centang]"))) {
+      const sudah = el.getAttribute("aria-pressed") === "true";
+      el.disabled = true;
+      ubahSesi(Number(el.dataset.centang), { selesai: !sudah }, sudah ? "Centang dibatalkan." : "Sesi selesai.");
+    } else if (t("[data-deadline-baru]")) bukaDeadline(null, true);
+    else if ((el = t("[data-deadline]"))) bukaDeadline(JSON.parse(el.dataset.deadline), false);
+    else if ((el = t("[data-sesi]"))) bukaSesi(JSON.parse(el.dataset.sesi));
+    else if ((el = t("[data-jadwal]"))) bukaJadwal(el.dataset.jadwalId, JSON.parse(el.dataset.jadwal));
+  });
+
+  // Dialog yang gagal validasi dibuka lagi dengan isian terakhir (dibuka oleh ui.js)
+  if (dialogDl.dataset.isi) {
+    const data = JSON.parse(dialogDl.dataset.isi);
+    bukaDeadline(data, false);
+  }
+
+  terapkan();
+})();

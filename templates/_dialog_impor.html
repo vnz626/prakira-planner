@@ -1,0 +1,86 @@
+{# Dialog impor jadwal: foto/PDF, teks KRS, file, atau manual. #}
+{% set gagal = dialog and dialog.nama == 'impor' %}
+{% set isian = dialog.form if gagal else {'semester': semester_aktif or ''} %}
+<dialog class="lembar lembar-lebar" id="dialog-impor" aria-labelledby="judul-impor"
+        {% if gagal %}data-buka-otomatis="{{ dialog.tab }}"{% endif %}>
+  <div class="lembar-pegangan" aria-hidden="true"></div>
+  <div class="lembar-isi">
+    <div class="lembar-kepala">
+      <h2 class="judul-kartu" id="judul-impor">Impor jadwal kuliah</h2>
+      <button type="button" class="tombol-ikon" data-tutup-dialog aria-label="Tutup"><i class="ti ti-x ikon" aria-hidden="true"></i></button>
+    </div>
+
+    <div class="segmen jarak-bawah" role="tablist" aria-label="Sumber jadwal">
+      <button type="button" role="tab" aria-selected="true" aria-controls="panel-foto" data-tab="foto">Foto / PDF KRS</button>
+      <button type="button" role="tab" aria-selected="false" aria-controls="panel-krs" data-tab="krs">Tempel teks</button>
+      <button type="button" role="tab" aria-selected="false" aria-controls="panel-file" data-tab="file">File .ics / CSV / Excel</button>
+      <button type="button" role="tab" aria-selected="false" aria-controls="panel-manual" data-tab="manual">Manual</button>
+    </div>
+
+    <div id="langkah-sumber">
+      {# --- Foto / PDF --- #}
+      <div class="panel-impor" role="tabpanel" id="panel-foto">
+        <label>Foto atau PDF KRS (JPG, PNG, atau PDF, maksimal 10 MB)
+          <input type="file" id="berkas-krs" accept="image/jpeg,image/png,application/pdf,.jpg,.jpeg,.png,.pdf">
+        </label>
+        <img id="pratinjau-foto" class="pratinjau-foto" alt="Pratinjau foto KRS yang dipilih" hidden>
+        <p class="teks-pendukung">File hanya diproses di memori dan tidak disimpan. Foto dikirim ke layanan AI (Groq) untuk dibaca, jadi potong bagian data pribadi kalau tidak perlu.</p>
+        <div class="aksi-form">
+          <button type="button" class="tombol-utama" id="tombol-baca-foto" data-url="{{ url_for('api.jadwal_parse') }}">
+            <i class="ti ti-scan ikon" aria-hidden="true"></i>Baca jadwal
+          </button>
+          <span class="teks-pendukung status-impor" role="status"></span>
+        </div>
+      </div>
+
+      {# --- Teks KRS --- #}
+      <div class="panel-impor" role="tabpanel" id="panel-krs" hidden>
+        <label for="teks-krs">Tabel jadwal dari KRS/SIAKAD
+          <textarea id="teks-krs" maxlength="8000" placeholder="Contoh: IF201 Basis Data 3 SKS Senin 08.00-10.30 Lab 2"></textarea>
+        </label>
+        <div class="aksi-form">
+          <button type="button" class="tombol-utama" id="tombol-parse-krs" data-url="{{ url_for('api.jadwal_parse') }}">
+            <i class="ti ti-sparkles ikon" aria-hidden="true"></i>Ubah jadi tabel
+          </button>
+          <span class="teks-pendukung status-impor" role="status"></span>
+        </div>
+      </div>
+
+      {# --- File CSV/Excel/.ics --- #}
+      <form class="panel-impor" role="tabpanel" id="panel-file" hidden method="post" action="{{ url_for('rencana.impor') }}" enctype="multipart/form-data">
+        <input type="hidden" name="aksi" value="impor">
+        <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
+        <p class="teks-pendukung">CSV/Excel berkolom <code>matkul, hari, jam_mulai, jam_selesai, ruang</code>, atau file <code>.ics</code> dari Google Calendar.</p>
+        <label>File jadwal <input type="file" name="berkas" accept=".csv,.xlsx,.xls,.ics" required></label>
+        <label>Semester <input type="text" name="semester" maxlength="20" list="daftar-semester" placeholder="Ganjil 2026/2027" value="{{ isian.get('semester', '') }}"></label>
+        <div class="aksi-form"><button type="submit" class="tombol-utama"><i class="ti ti-upload ikon" aria-hidden="true"></i>Impor</button></div>
+      </form>
+
+      {# --- Manual --- #}
+      <form class="panel-impor" role="tabpanel" id="panel-manual" hidden method="post" action="{{ url_for('rencana.impor') }}">
+        <input type="hidden" name="aksi" value="manual">
+        <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
+        {% with form = isian %}{% include "_jadwal_fields.html" %}{% endwith %}
+        <div class="aksi-form"><button type="submit" class="tombol-utama"><i class="ti ti-plus ikon" aria-hidden="true"></i>Tambah</button></div>
+      </form>
+    </div>
+
+    {# --- Pratinjau hasil baca foto atau teks (bisa diedit) --- #}
+    <form method="post" action="{{ url_for('rencana.impor') }}" id="form-pratinjau" hidden>
+      <input type="hidden" name="aksi" value="pratinjau">
+      <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
+      <p id="ringkasan-pratinjau" role="status"></p>
+      <ul class="daftar-error" id="error-pratinjau"></ul>
+      <div class="daftar-pratinjau" id="isi-pratinjau"></div>
+      <label>Semester <input type="text" name="semester" maxlength="20" list="daftar-semester" placeholder="Ganjil 2026/2027" value="{{ semester_aktif or '' }}"></label>
+      <div class="aksi-form">
+        <button type="submit" class="tombol-utama"><i class="ti ti-check ikon" aria-hidden="true"></i><span id="teks-simpan-pratinjau">Simpan jadwal</span></button>
+        <button type="button" id="tombol-ulangi">Ulangi</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<datalist id="daftar-semester">
+  {% for s in semua_semester if s %}<option value="{{ s }}">{% endfor %}
+</datalist>

@@ -24,16 +24,16 @@
   {% block head %}{% endblock %}
 </head>
 <body>
-{# Menu aktif mengikuti halaman induknya: Riwayat -> Beranda, Jadwal/Deadline -> Rencana #}
+{# Menu aktif mengikuti halaman induknya: Riwayat -> Beranda #}
 {% set nav_ep = request.endpoint or '' %}
 {% if nav_ep.startswith('main.riwayat') or nav_ep == 'main.dashboard' %}{% set nav_aktif = 'beranda' %}
-{% elif nav_ep.startswith('main.jadwal') or nav_ep.startswith('main.deadline') %}{% set nav_aktif = 'rencana' %}
+{% elif nav_ep.startswith('rencana.') %}{% set nav_aktif = 'rencana' %}
 {% elif nav_ep == 'main.insight' %}{% set nav_aktif = 'insight' %}
 {% elif nav_ep.startswith('profil.') %}{% set nav_aktif = 'profil' %}
 {% else %}{% set nav_aktif = '' %}{% endif %}
 {% set nav_menu = [
   ('beranda', 'main.dashboard', 'ti-home', 'Beranda'),
-  ('rencana', 'main.jadwal', 'ti-calendar-event', 'Rencana'),
+  ('rencana', 'rencana.halaman', 'ti-calendar-event', 'Rencana'),
   ('insight', 'main.insight', 'ti-bulb', 'Insight'),
   ('profil', 'profil.profil', 'ti-user', 'Profil'),
 ] %}
@@ -69,7 +69,7 @@
       </button>
     </header>
 
-    <main class="halaman" id="konten-utama">
+    <main class="halaman {% block kelas_halaman %}{% endblock %}" id="konten-utama">
       {# Pesan sukses / error dari flash() #}
       {% with pesan = get_flashed_messages(with_categories=true) %}
         {% if pesan %}

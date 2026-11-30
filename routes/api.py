@@ -8,7 +8,7 @@ from datetime import datetime
 from flask import Blueprint, jsonify, request
 
 from models import DEFAULT_USER_ID, SesiPersiapan, db
-from services import beban, chatbot, estimasi, insight, penjadwal
+from services import beban, chatbot, estimasi, insight, penjadwal, rencana, waktu
 from services import jadwal as layanan_jadwal
 from services.llm import LLMError
 
@@ -40,6 +40,19 @@ def insight_api():
         "pemicu": insight.statistik_pemicu(tahun, bulan),
         "sweet_spot": insight.sweet_spot(),
     })
+
+
+@api_bp.route("/pertemuan")
+def pertemuan():
+    """Tanggal pertemuan sebuah mata kuliah: /api/pertemuan?jadwal_id=3"""
+    hari_ini = waktu.hari_ini()
+    senin_ini = hari_ini.toordinal() - hari_ini.weekday()
+    hasil = []
+    for tgl in layanan_jadwal.daftar_pertemuan(request.args.get("jadwal_id", type=int)):
+        minggu = (tgl.toordinal() - senin_ini) // 7
+        jarak = "minggu ini" if minggu == 0 else "minggu depan" if minggu == 1 else f"{minggu} minggu lagi"
+        hasil.append({"tanggal": tgl.isoformat(), "teks": f"{rencana.tgl_pendek(tgl)} · {jarak}"})
+    return jsonify({"pertemuan": hasil})
 
 
 @api_bp.route("/estimasi")
