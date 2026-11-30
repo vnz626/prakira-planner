@@ -36,7 +36,7 @@ def test_sisa_jam_selesai():
 
 def test_sisa_jam_tanpa_progres():
     assert estimasi.sisa_jam(8, 0, 0) == 8
-    assert estimasi.sisa_jam(8, 0, 90) == 6.5
+    assert estimasi.sisa_jam(8, estimasi.progres_otomatis(8, 90), 90) == 6.5
 
 
 def test_sisa_jam_progres_otomatis_mengikuti_waktu_tercatat():
@@ -46,8 +46,16 @@ def test_sisa_jam_progres_otomatis_mengikuti_waktu_tercatat():
 
 
 def test_sisa_jam_progres_direvisi_dengan_waktu_tercatat():
-    # 6 jam sudah dipakai untuk 50%: total diperkirakan 12 jam, sisa 6 jam
-    assert estimasi.sisa_jam(8, 50, 360) == 6
+    # Bagian 10.1: E=4, T=1 jam, p=75% -> w=0.25, gabungan=0.83
+    assert estimasi.sisa_jam(4, 75, 60) == pytest.approx(0.83, abs=0.01)
+    # E=5, T=3 jam, p=30% -> w=0.6, sisa_est=3.5, sisa_kec=7 -> gabungan=5.6
+    assert estimasi.sisa_jam(5, 30, 180) == 5.6
+    # Cara "estimasi": abaikan kecepatan nyata
+    assert estimasi.sisa_jam(5, 30, 180, cara="estimasi") == 3.5
+    # Lambat: E=4, T=2 jam, p=10% -> gabungan=10.8 -> dibatasi 3*4 - 2 = 10.0
+    assert estimasi.sisa_jam(4, 10, 120) == 10.0
+    assert estimasi.kena_batas_estimasi(4, 10, 120) is True
+    assert estimasi.kena_batas_estimasi(5, 30, 180, cara="estimasi") is False
 
 
 def test_sisa_jam_progres_manual_tanpa_waktu_tercatat():

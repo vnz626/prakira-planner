@@ -133,6 +133,7 @@ def catat_progres(d, menit=None, persen=None, sesi_dicentang=(), sekarang=None):
             d.progres = persen_bersih
             if persen_bersih == 100:
                 d.selesai = True
+                d.prioritas = False
                 for lain in SesiPersiapan.query.filter_by(deadline_id=d.id, status="rencana").all():
                     db.session.delete(lain)
                 db.session.flush()

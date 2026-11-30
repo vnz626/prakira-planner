@@ -49,7 +49,27 @@
       el.classList.toggle("redup", Boolean(keadaan.sorot) && el.dataset.dl !== keadaan.sorot));
   }
 
-  async function muatUlang() {
+  function saringBannerBiarkan() {
+    document.querySelectorAll(".banner-kurang[data-banner-dl]").forEach((el) => {
+      const id = el.dataset.bannerDl;
+      const kurang = el.dataset.kurangJam;
+      try {
+        if (localStorage.getItem(`prakira-abaikan-${id}`) === String(kurang)) el.hidden = true;
+      } catch (err) { /* localStorage tidak tersedia */ }
+    });
+  }
+
+  function sorotBerubah(daftarId) {
+    if (!daftarId || !daftarId.length) return;
+    daftarId.forEach((id) => {
+      document.querySelectorAll(`[data-sesi-id="${id}"]`).forEach((el) => {
+        el.classList.add("baru-berubah");
+        setTimeout(() => el.classList.remove("baru-berubah"), 2000);
+      });
+    });
+  }
+
+  async function muatUlang(hasil) {
     const r = await fetch(location.href, { headers: { "X-Requested-With": "fetch" } });
     const dokumen = new DOMParser().parseFromString(await r.text(), "text/html");
     const baru = dokumen.getElementById("isi-rencana");
@@ -58,6 +78,8 @@
     isi().replaceWith(baru);
     window.scrollTo(0, gulung);
     terapkan();
+    saringBannerBiarkan();
+    if (hasil && hasil.id_berubah) sorotBerubah(hasil.id_berubah);
   }
 
   // ---------- PATCH sesi ----------
@@ -72,7 +94,7 @@
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || "Perubahan gagal disimpan.");
       if (dialogSesi.open) dialogSesi.close();
-      await muatUlang();
+      await muatUlang(data);
       window.tampilkanToast(data.pesan || pesanSukses);
     } catch (e) {
       const pesan = e instanceof TypeError ? "Gagal menghubungi server. Coba lagi ya." : e.message;
@@ -260,7 +282,7 @@
     modeEdit = Boolean(data && data.id);
     formDl.reset();
     const nilai = Object.assign({ judul: "", singkatan: "", jenis: "tugas", bobot: 2, tempat: "kumpul", jadwal_id: "",
-      tanggal: "", jam: "23:59", estimasi_jam: "", progres: 0 }, data || {});
+      tanggal: "", jam: "23:59", estimasi_jam: "", progres: 0, prioritas: false }, data || {});
     ["judul", "singkatan", "tanggal", "jam", "estimasi_jam"].forEach((n) => { formDl.elements[n].value = nilai[n]; });
     setRadio("jenis", nilai.jenis);
     setRadio("bobot", nilai.bobot);
@@ -270,6 +292,8 @@
     document.getElementById("judul-form-deadline").textContent = modeEdit ? "Edit deadline" : "Tambah deadline";
     formDl.action = modeEdit ? urlId(dialogDl.dataset.urlEdit, nilai.id) : dialogDl.dataset.urlTambah;
     document.getElementById("baris-progres").hidden = !modeEdit;
+    document.getElementById("baris-prioritas").hidden = !modeEdit;
+    formDl.elements.prioritas.checked = Boolean(nilai.prioritas);
     isianProgres.disabled = !modeEdit;
     isianProgres.step = Number(nilai.progres) % 5 ? 1 : 5;
     isianProgres.value = nilai.progres;
@@ -331,6 +355,20 @@
     dialogJadwal.showModal();
   }
 
+  async function kirimBanner(url, badan) {
+    try {
+      const r = await fetch(url, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(badan),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || "Perubahan gagal disimpan.");
+      await muatUlang(data);
+      window.tampilkanToast(data.pesan);
+    } catch (err) {
+      window.tampilkanToast(err instanceof TypeError ? "Gagal menghubungi server. Coba lagi ya." : err.message);
+    }
+  }
+
   // ---------- Klik (delegasi, supaya tetap jalan setelah isi dimuat ulang) ----------
   document.addEventListener("click", (e) => {
     if (abaikanKlik) { e.preventDefault(); return; }
@@ -350,6 +388,20 @@
       terapkan();
     } else if ((el = t("[data-centang]"))) {
       window.CatatSesi.buka(JSON.parse(el.dataset.sesi), muatUlang);
+    } else if ((el = t("[data-aksi-kapasitas]"))) {
+      kirimBanner(isi().dataset.urlKapasitas, JSON.parse(el.dataset.aksiKapasitas));
+    } else if ((el = t("[data-aksi-prioritas]"))) {
+      kirimBanner(urlId(isi().dataset.urlPrioritas, el.dataset.aksiPrioritas), { prioritas: true });
+    } else if ((el = t("[data-aksi-turunkan]"))) {
+      e.preventDefault();
+      bukaDeadline(JSON.parse(el.dataset.aksiTurunkan), false);
+      isianEstimasi.focus();
+    } else if ((el = t("[data-aksi-biarkan]"))) {
+      const id = el.dataset.aksiBiarkan;
+      const kurang = el.dataset.kurang;
+      try { localStorage.setItem(`prakira-abaikan-${id}`, String(kurang)); } catch (err) { /* abaikan */ }
+      const banner = el.closest(".banner-kurang");
+      if (banner) banner.hidden = true;
     } else if (t("[data-deadline-baru]")) bukaDeadline(null, true);
     else if ((el = t("[data-deadline]"))) bukaDeadline(JSON.parse(el.dataset.deadline), false);
     else if ((el = t("[data-sesi]"))) bukaSesi(JSON.parse(el.dataset.sesi));
@@ -360,6 +412,15 @@
   if (dialogDl.dataset.isi) {
     const data = JSON.parse(dialogDl.dataset.isi);
     bukaDeadline(data, false);
+  }
+  const editParam = new URLSearchParams(location.search).get("edit");
+  if (editParam) {
+    const tombolEdit = Array.from(document.querySelectorAll("[data-deadline]"))
+      .find((b) => String(JSON.parse(b.dataset.deadline).id) === editParam);
+    if (tombolEdit) {
+      bukaDeadline(JSON.parse(tombolEdit.dataset.deadline), false);
+      isianEstimasi.focus();
+    }
   }
 
   // ---------- Tandai selesai: tanya total jam nyata (boleh dilewati) ----------
@@ -417,4 +478,5 @@
   }, true);
 
   terapkan();
+  saringBannerBiarkan();
 })();

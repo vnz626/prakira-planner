@@ -23,6 +23,11 @@
       <input type="number" name="maks_jam_belajar" min="1" max="12" step="0.5" inputmode="decimal"
              value="{{ form.get('maks_jam_belajar', '') }}" required>
     </label>
+    <label>Jam belajar darurat
+      <input type="number" name="jam_darurat" min="0" max="4" step="0.5" inputmode="decimal"
+             value="{{ form.get('jam_darurat', 2.0) }}">
+      <span class="catatan-kecil">Jam belajar darurat: tambahan waktu yang boleh dipakai saat tugas tertinggal. 0 berarti tidak pernah.</span>
+    </label>
     <div class="form-baris">
       <label>Paling pagi
         <input type="time" name="jam_belajar_mulai" value="{{ form.get('jam_belajar_mulai', '') }}" required>

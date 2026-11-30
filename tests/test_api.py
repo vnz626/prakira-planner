@@ -88,3 +88,52 @@ def test_checkin_cerita_memakai_cadangan_regex(client):
     data = client.post("/api/checkin", json={"cerita": "semalem cuma tidur 4 jam"}).get_json()
     assert data["mode"] == "regex"
     assert data["tersimpan"]["tidur"] == 4
+
+
+# ---------------------------------------------------------------------------
+# Bagian 10.4: Pratinjau sesi, kapasitas khusus, dan prioritas
+# ---------------------------------------------------------------------------
+
+def test_pratinjau_sesi_tidak_mengubah_database(client, db, sesi):
+    d = db.session.get(Deadline, sesi.deadline_id)
+    progres_awal = d.progres
+    jumlah_sesi_awal = SesiPersiapan.query.count()
+
+    r = client.post(
+        f"/api/sesi/{sesi.id}/pratinjau",
+        json={"catat": {"menit": 60, "persen": 25, "cara_sisa": "gabungan"}},
+    )
+    assert r.status_code == 200
+    body = r.get_json()
+    assert "perubahan" in body and "kurang" in body
+
+    db.session.expire_all()
+    assert db.session.get(Deadline, d.id).progres == progres_awal
+    assert db.session.get(SesiPersiapan, sesi.id).status == "rencana"
+    assert SesiPersiapan.query.count() == jumlah_sesi_awal
+
+
+@pytest.mark.parametrize("badan", [
+    {"tanggal": (date.today() - timedelta(days=1)).isoformat(), "tambah_menit": 60},
+    {"tanggal": date.today().isoformat(), "tambah_menit": 15},
+    {"tanggal": date.today().isoformat(), "tambah_menit": 300},
+    {"tanggal": date.today().isoformat(), "tambah_menit": True},
+    {"tanggal": date.today().isoformat()},
+])
+def test_kapasitas_khusus_menolak_isian_tidak_valid(client, badan):
+    r = client.post("/api/rencana/kapasitas", json=badan)
+    assert r.status_code == 400
+    assert "error" in r.get_json()
+
+
+def test_prioritas_hanya_untuk_deadline_aktif(client, db, sesi):
+    d = db.session.get(Deadline, sesi.deadline_id)
+    r_ok = client.post(f"/api/deadline/{d.id}/prioritas", json={"prioritas": True})
+    assert r_ok.status_code == 200
+    assert r_ok.get_json()["prioritas"] is True
+
+    d.selesai = True
+    db.session.commit()
+    r_err = client.post(f"/api/deadline/{d.id}/prioritas", json={"prioritas": False})
+    assert r_err.status_code == 400
+    assert "selesai" in r_err.get_json()["error"]

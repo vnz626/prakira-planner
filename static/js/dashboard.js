@@ -75,6 +75,17 @@
   }
   const pesanGagal = (e) => (e instanceof TypeError ? "Gagal menghubungi server. Coba lagi ya." : e.message);
 
+  function saringBannerBiarkan() {
+    document.querySelectorAll(".banner-kurang[data-banner-dl]").forEach((el) => {
+      const id = el.dataset.bannerDl;
+      const kurang = el.dataset.kurangJam;
+      try {
+        if (localStorage.getItem(`prakira-abaikan-${id}`) === String(kurang)) el.hidden = true;
+      } catch (err) { /* localStorage tidak tersedia */ }
+    });
+  }
+  saringBannerBiarkan();
+
   // Bilah check-in, peringatan, dan daftar "Hari ini" diambil ulang dari halaman yang dirender server
   async function segarkan(prakiraanBaru) {
     const r = await fetch(location.href);
@@ -83,8 +94,41 @@
       const baru = dokumen.getElementById(id);
       if (r.ok && baru) document.getElementById(id).replaceWith(baru);
     });
+    saringBannerBiarkan();
     if (deret && prakiraanBaru) { prakiraan = prakiraanBaru; perbaruiDeret(); }
   }
+
+  // Banner "waktu tidak cukup" di Beranda
+  document.addEventListener("click", async (e) => {
+    const cap = e.target.closest("#peringatan-beranda [data-aksi-kapasitas]");
+    const pri = e.target.closest("#peringatan-beranda [data-aksi-prioritas]");
+    const biar = e.target.closest("#peringatan-beranda [data-aksi-biarkan]");
+    const wadah = document.getElementById("peringatan-beranda");
+    if (cap && wadah) {
+      try {
+        const res = await kirim(wadah.dataset.urlKapasitas, JSON.parse(cap.dataset.aksiKapasitas));
+        window.tampilkanToast(res.pesan);
+        await segarkan(await (await fetch(document.getElementById("tautan-prakiraan").dataset.url)).json());
+      } catch (err) {
+        window.tampilkanToast(pesanGagal(err));
+      }
+    } else if (pri && wadah) {
+      try {
+        const url = wadah.dataset.urlPrioritas.replace(/\/0(?=\/|$)/, "/" + pri.dataset.aksiPrioritas);
+        const res = await kirim(url, { prioritas: true });
+        window.tampilkanToast(res.pesan);
+        await segarkan(await (await fetch(document.getElementById("tautan-prakiraan").dataset.url)).json());
+      } catch (err) {
+        window.tampilkanToast(pesanGagal(err));
+      }
+    } else if (biar) {
+      const id = biar.dataset.aksiBiarkan;
+      const kurang = biar.dataset.kurang;
+      try { localStorage.setItem(`prakira-abaikan-${id}`, String(kurang)); } catch (err) { /* abaikan */ }
+      const banner = biar.closest(".banner-kurang");
+      if (banner) banner.hidden = true;
+    }
+  });
 
   // Centang sesi persiapan membuka dialog Catat sesi
   const pesanSesi = document.getElementById("pesan-sesi");

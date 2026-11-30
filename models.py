@@ -40,6 +40,7 @@ class Profil(db.Model):
     jam_prakiraan = db.Column(db.Time, nullable=False, default=time(6, 30))
     # Pengaturan penjadwal sesi persiapan
     maks_jam_belajar = db.Column(db.Float, nullable=False, default=4.0, server_default="4.0")
+    jam_darurat = db.Column(db.Float, nullable=False, default=2.0, server_default="2.0")
     jam_belajar_mulai = db.Column(db.Time, nullable=False, default=time(8, 0), server_default="08:00:00.000000")
     jam_belajar_selesai = db.Column(db.Time, nullable=False, default=time(22, 0), server_default="22:00:00.000000")
     hari_libur = db.Column(db.String(20), nullable=False, default="6", server_default="6")  # 0 = Senin
@@ -110,6 +111,8 @@ class Deadline(db.Model):
     estimasi_jam = db.Column(db.Float, nullable=False, default=6.0, server_default="6.0")
     progres = db.Column(db.Integer, nullable=False, default=0, server_default="0")  # 0-100
     jam_nyata = db.Column(db.Float)  # total jam pengerjaan menurut pengguna saat ditandai selesai
+    cara_sisa = db.Column(db.String(10), nullable=False, default="gabungan", server_default="gabungan")
+    prioritas = db.Column(db.Boolean, nullable=False, default=False, server_default="0")
 
     jadwal = db.relationship("JadwalKuliah")
     sesi = db.relationship("SesiPersiapan", back_populates="deadline",
@@ -138,6 +141,7 @@ class SesiPersiapan(db.Model):
     progres_sesudah = db.Column(db.Integer)  # progres deadline sesudah sesi dicatat
     menyelesaikan = db.Column(db.Boolean, nullable=False, default=False, server_default="0")
     dicatat_pada = db.Column(db.DateTime)  # waktu pencatatan (WIB)
+    target_progres = db.Column(db.Integer)  # target progres kumulatif saat sesi ini selesai
 
     deadline = db.relationship("Deadline", back_populates="sesi")
 
@@ -177,3 +181,21 @@ class ModelPersonal(db.Model):
     versi = db.Column(db.String(120), nullable=False)  # penanda versi data latih
     data = db.Column(db.Text, nullable=False)  # JSON: koefisien, rata-rata fitur, evaluasi
     dilatih_pada = db.Column(db.DateTime, nullable=False, default=sekarang_wib)
+
+
+class KapasitasKhusus(db.Model):
+    """Penambahan jam belajar atau pembukaan hari libur untuk satu tanggal tertentu."""
+
+    __tablename__ = "kapasitas_khusus"
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "tanggal", name="uq_kapasitas_user_tanggal"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("profil.id"), nullable=False, index=True)
+    tanggal = db.Column(db.Date, nullable=False)
+    tambah_menit = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    buka_libur = db.Column(db.Boolean, nullable=False, default=False, server_default="0")
+
+    def __repr__(self):
+        return f"<KapasitasKhusus {self.tanggal} +{self.tambah_menit}m libur={self.buka_libur}>"

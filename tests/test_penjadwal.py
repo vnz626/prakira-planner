@@ -122,3 +122,52 @@ def test_ukuran_blok_tidak_menyisakan_potongan_kecil():
     assert pecah(360) == [90, 90, 90, 90]
     assert pecah(150) == [90, 60]
     assert pecah(30) == [30]
+
+
+# ---------------------------------------------------------------------------
+# Bagian 10.2: Target progres dan status "Tertinggal"
+# ---------------------------------------------------------------------------
+
+def test_hitung_target_sesi_pembulatan_setengah_ke_atas():
+    # Tiga sesi 60, 90, 90 dari progres 0% -> target 25, 63 (62.5 dibulatkan ke atas), 100
+    assert penjadwal.hitung_target_sesi(0, [60, 90, 90]) == [25, 63, 100]
+
+
+def test_status_tertinggal_dan_toleransi_10_poin():
+    class SesiPalsu:
+        def __init__(self, status, target_progres, tanggal=AWAL):
+            self.status = status
+            self.target_progres = target_progres
+            self.tanggal = tanggal
+            self.menit = 60
+            self.menit_realisasi = 60 if status == "selesai" else None
+
+    class DlPalsu:
+        def __init__(self, progres, sesi):
+            self.selesai = False
+            self.tanggal = AWAL + timedelta(days=5)
+            self.tempat = "kumpul"
+            self.jam = time(23, 59)
+            self.estimasi_jam = 4.0
+            self.progres = progres
+            self.cara_sisa = "gabungan"
+            self.sesi = sesi
+
+    # Target 25, tercatat 10 -> tertinggal (sisa gabungan 4,95 jam = 300 menit sudah terjadwal)
+    d1 = DlPalsu(10, [SesiPalsu("selesai", 25), SesiPalsu("rencana", 63, AWAL + timedelta(days=2)),
+                      SesiPalsu("rencana", 100, AWAL + timedelta(days=3))])
+    d1.sesi[1].menit = 150
+    d1.sesi[2].menit = 150
+    st1 = penjadwal.status_deadline(d1, hari_ini=AWAL)
+    assert st1["kode"] == "tertinggal"
+    assert st1["keterangan"] == "10% dari target 25%"
+
+    # Target 25, tercatat 20 -> masih dalam toleransi 10 poin (bukan tertinggal)
+    d2 = DlPalsu(20, [SesiPalsu("selesai", 25), SesiPalsu("rencana", 100, AWAL + timedelta(days=2))])
+    d2.sesi[1].menit = 240
+    assert penjadwal.status_deadline(d2, hari_ini=AWAL)["kode"] != "tertinggal"
+
+    # Sesi terlewat target 40 dengan progres 0 -> tertinggal
+    d3 = DlPalsu(0, [SesiPalsu("terlewat", 40), SesiPalsu("rencana", 100, AWAL + timedelta(days=2))])
+    d3.sesi[1].menit = 240
+    assert penjadwal.status_deadline(d3, hari_ini=AWAL)["kode"] == "tertinggal"

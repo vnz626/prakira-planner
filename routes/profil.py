@@ -37,6 +37,16 @@ def baca_pengaturan_belajar(form):
         raise ValueError("Maksimal jam belajar harus berupa angka.")
     if not 1 <= maks <= 12:
         raise ValueError("Maksimal jam belajar harus di antara 1 dan 12 jam.")
+    darurat_teks = (form.get("jam_darurat") or "").strip().replace(",", ".")
+    if darurat_teks == "":
+        darurat = 2.0
+    else:
+        try:
+            darurat = float(darurat_teks)
+        except ValueError:
+            raise ValueError("Jam belajar darurat harus berupa angka.")
+        if not 0 <= darurat <= 4:
+            raise ValueError("Jam belajar darurat harus di antara 0 dan 4 jam.")
     mulai = ambil_jam(form, "jam_belajar_mulai", "Awal jam belajar")
     selesai = ambil_jam(form, "jam_belajar_selesai", "Akhir jam belajar")
     if (selesai.hour * 60 + selesai.minute) - (mulai.hour * 60 + mulai.minute) < 60:
@@ -44,8 +54,8 @@ def baca_pengaturan_belajar(form):
     libur = sorted({int(x) for x in form.getlist("hari_libur") if x.isdigit() and int(x) <= 6})
     if len(libur) == 7:
         raise ValueError("Sisakan minimal satu hari untuk belajar.")
-    return {"maks_jam_belajar": maks, "jam_belajar_mulai": mulai, "jam_belajar_selesai": selesai,
-            "hari_libur": ",".join(map(str, libur))}
+    return {"maks_jam_belajar": maks, "jam_darurat": darurat, "jam_belajar_mulai": mulai,
+            "jam_belajar_selesai": selesai, "hari_libur": ",".join(map(str, libur))}
 
 
 @profil_bp.route("/profil", methods=["GET", "POST"])
@@ -86,6 +96,7 @@ def profil():
         "jam_checkin": data.jam_checkin.strftime("%H:%M"),
         "jam_prakiraan": data.jam_prakiraan.strftime("%H:%M"),
         "maks_jam_belajar": data.maks_jam_belajar,
+        "jam_darurat": data.jam_darurat,
         "jam_belajar_mulai": data.jam_belajar_mulai.strftime("%H:%M"),
         "jam_belajar_selesai": data.jam_belajar_selesai.strftime("%H:%M"),
     }

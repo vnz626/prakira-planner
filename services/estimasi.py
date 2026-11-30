@@ -31,7 +31,8 @@ PATOKAN = {
 MIN_DATA_FAKTOR = 2
 FAKTOR_MIN, FAKTOR_MAKS = 0.7, 1.6
 ESTIMASI_MIN, ESTIMASI_MAKS = 0.5, 100.0
-BATAS_TOTAL_ESTIMASI = 3
+BATAS_TOTAL = 3.0
+BATAS_TOTAL_ESTIMASI = BATAS_TOTAL
 
 
 def angka(x):
@@ -98,37 +99,48 @@ def progres_otomatis(estimasi_jam, menit_terpakai):
     return min(100, int(menit_terpakai / (estimasi_jam * 60) * 100 + 0.5))
 
 
-def sisa_jam(estimasi_jam, progres, menit_terpakai):
-    """Sisa kerja (jam) dari estimasi, progres (0-100), dan waktu yang sudah dipakai.
+def sisa_jam(estimasi_jam, progres, menit_terpakai, cara="gabungan"):
+    """Sisa kerja (jam) gabungan dari estimasi awal dan kecepatan nyata.
 
-    - Progres masih sejalan dengan waktu tercatat (belum direvisi pengguna): sisa =
-      estimasi - terpakai, supaya pembulatan persen tidak menggeser angkanya.
-    - Progres direvisi dan ada waktu tercatat: total kerja diperkirakan ulang dari
-      kecepatan nyata.
-    - Progres diisi manual tanpa waktu tercatat: sisa dihitung proporsional dari
-      estimasi (supaya tidak dianggap sudah selesai).
+    E = estimasi_jam, T = menit_terpakai / 60, p = progres / 100
+    sisa_estimasi  = E x (1 - p)
+    sisa_kecepatan = T / p - T            (kalau p > 0, selain itu = sisa_estimasi)
+    w              = min(1, T / E)
+    gabungan       = w x sisa_kecepatan + (1 - w) x sisa_estimasi
+    Hasil dibatasi supaya T + sisa <= BATAS_TOTAL x E, dan minimal 0.
+    cara = "estimasi" memakai sisa_estimasi saja. Progres 100 -> 0.
     """
-    terpakai = menit_terpakai / 60
     if progres >= 100:
         return 0.0
-    if terpakai > 0 and progres == progres_otomatis(estimasi_jam, menit_terpakai):
-        return round(max(0.0, estimasi_jam - terpakai), 2)
-    if progres > 0:
-        if terpakai > 0:
-            total = min(terpakai / (progres / 100), estimasi_jam * BATAS_TOTAL_ESTIMASI)
-            return round(max(0.0, total - terpakai), 2)
-        return round(estimasi_jam * (100 - progres) / 100, 2)
-    return round(max(0.0, estimasi_jam - terpakai), 2)
+    E = float(estimasi_jam)
+    T = menit_terpakai / 60
+    p = progres / 100
+    sisa_estimasi = E * (1 - p)
+    if cara == "estimasi":
+        return round(max(0.0, sisa_estimasi), 2)
+    if T > 0 and progres == progres_otomatis(E, menit_terpakai):
+        return round(max(0.0, E - T), 2)
+    sisa_kecepatan = (T / p - T) if p > 0 else sisa_estimasi
+    w = min(1.0, T / E) if E > 0 else 1.0
+    gabungan = w * sisa_kecepatan + (1 - w) * sisa_estimasi
+    sisa_maks = max(0.0, BATAS_TOTAL * E - T)
+    return round(max(0.0, min(gabungan, sisa_maks)), 2)
 
 
-def kena_batas_estimasi(estimasi_jam, progres, menit_terpakai):
-    """True jika perkiraan total kerja dari kecepatan nyata melampaui 3x estimasi awal."""
-    terpakai = menit_terpakai / 60
-    if terpakai <= 0 or not 0 < progres < 100:
+def kena_batas_estimasi(estimasi_jam, progres, menit_terpakai, cara="gabungan"):
+    """True jika perkiraan sisa gabungan melampaui batas 3x estimasi awal."""
+    if cara == "estimasi" or progres >= 100 or progres <= 0 or menit_terpakai <= 0:
         return False
-    if progres == progres_otomatis(estimasi_jam, menit_terpakai):
+    E = float(estimasi_jam)
+    if progres == progres_otomatis(E, menit_terpakai):
         return False
-    return (terpakai / (progres / 100)) > estimasi_jam * BATAS_TOTAL_ESTIMASI
+    T = menit_terpakai / 60
+    p = progres / 100
+    sisa_estimasi = E * (1 - p)
+    sisa_kecepatan = T / p - T
+    w = min(1.0, T / E) if E > 0 else 1.0
+    gabungan = w * sisa_kecepatan + (1 - w) * sisa_estimasi
+    return T + gabungan > BATAS_TOTAL * E
 
 
 def menit_terpakai(deadline):
@@ -136,4 +148,9 @@ def menit_terpakai(deadline):
 
 
 def sisa_deadline(deadline):
-    return sisa_jam(deadline.estimasi_jam, deadline.progres, menit_terpakai(deadline))
+    return sisa_jam(
+        deadline.estimasi_jam,
+        deadline.progres,
+        menit_terpakai(deadline),
+        cara=deadline.cara_sisa or "gabungan",
+    )

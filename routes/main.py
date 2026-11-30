@@ -89,7 +89,8 @@ def data_beranda():
     rencana.lengkapi_saran(prakiraan["hari"], jadwal)
     profil = db.session.get(Profil, DEFAULT_USER_ID)
     libur = rencana.libur_pengguna()
-    kartu = [rencana.kartu_deadline(d, hari_ini, libur) for d in rencana.deadline_aktif_urut()]
+    daftar_aktif = rencana.deadline_aktif_urut()
+    kartu = [rencana.kartu_deadline(d, hari_ini, libur) for d in daftar_aktif]
     catatan = CatatanHarian.query.filter_by(user_id=DEFAULT_USER_ID, tanggal=hari_ini).first()
 
     fokus = 1 if sekarang.hour >= JAM_FOKUS_BESOK else 0
@@ -112,6 +113,7 @@ def data_beranda():
         "prakiraan": prakiraan,
         "fokus": fokus,
         "peringatan": rencana.peringatan(kartu, prakiraan, hari_ini),
+        "banner_kurang": rencana.banner_kurang(daftar_aktif, kartu, jadwal, hari_ini, libur),
         "kegiatan": kegiatan_fokus,
         "sisa_hari_ini": sisa_hari_ini,
     }

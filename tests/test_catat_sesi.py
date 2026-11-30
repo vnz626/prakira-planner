@@ -81,11 +81,11 @@ def test_bagian_7_lebih_singkat_tapi_cepat_75_persen(client, db, dua_sesi):
     hasil = penjadwal.catat_sesi(s1, 60, persen=75)
     db.session.commit()
     assert hasil["progres"] == 75
-    assert hasil["sisa_jam"] == pytest.approx(0.33, abs=0.02)
-    assert penjadwal.bulatkan_kerja(hasil["sisa_jam"]) == 30
+    assert hasil["sisa_jam"] == pytest.approx(0.83, abs=0.02)
+    assert penjadwal.bulatkan_kerja(hasil["sisa_jam"]) == 60
     penjadwal.susun_ulang_jika_perlu(sebelum)
     sisa_sesi = SesiPersiapan.query.filter_by(deadline_id=d.id, status="rencana").all()
-    assert sum(s.menit for s in sisa_sesi) == 30
+    assert sum(s.menit for s in sisa_sesi) == 60
 
 
 def test_bagian_7_selesai_satu_sesi_100_persen(client, db, dua_sesi, monkeypatch):

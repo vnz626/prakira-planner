@@ -5,7 +5,7 @@ Halaman hanya membaca rencana yang sudah tersimpan; penyusunan ada di services/p
 
 from datetime import datetime, time, timedelta
 
-from models import DEFAULT_USER_ID, Deadline, Profil, SesiPersiapan, db
+from models import DEFAULT_USER_ID, Deadline, KapasitasKhusus, Profil, SesiPersiapan, db
 from services import beban, estimasi, penjadwal, prediksi, waktu
 from services import jadwal as layanan_jadwal
 
@@ -118,7 +118,7 @@ def kartu_deadline(d, hari_ini, libur):
         "id": d.id, "judul": d.judul, "jenis": d.jenis, "jenis_nama": estimasi.JENIS[d.jenis],
         "h": keterangan_h(d, hari_ini), "tenggat": f"{awalan}{tgl_pendek(d.tanggal)}{jam}",
         "tanggal": d.tanggal, "tingkat_h": tingkat_h((d.tanggal - hari_ini).days),
-        "progres": d.progres, "warna": warna(d.id), "status": status,
+        "progres": d.progres, "warna": warna(d.id), "prioritas": bool(d.prioritas), "status": status,
         "berikutnya": tindakan_berikutnya(d, status),
         # Isian awal dialog edit
         "form": {
@@ -126,6 +126,7 @@ def kartu_deadline(d, hari_ini, libur):
             "jadwal_id": d.jadwal_id or "", "tanggal": d.tanggal.isoformat(),
             "jam": (d.jam or time(23, 59)).strftime("%H:%M"),
             "estimasi_jam": d.estimasi_jam, "progres": d.progres, "selesai": d.selesai,
+            "prioritas": bool(d.prioritas),
             # Isian awal pertanyaan "total kira-kira berapa jam?" saat ditandai selesai
             "jam_tercatat": estimasi.bulat_setengah(estimasi.menit_terpakai(d) / 60),
         },
@@ -144,23 +145,107 @@ def libur_pengguna(user_id=DEFAULT_USER_ID):
 
 
 def peringatan(kartu, prakiraan_hari_ini, hari_ini):
-    """Daftar peringatan: deadline yang tidak muat, lalu hari Badai dalam 3 hari ke depan."""
+    """Daftar peringatan: deadline lewat tenggat dan hari Badai dalam 3 hari ke depan."""
     hasil = []
     for k in kartu:
-        if k["status"]["kode"] != "kurang":
+        if k["status"]["kode"] != "kurang" or k["status"]["kurang_jam"]:
             continue
-        if k["status"]["kurang_jam"]:
-            teks = (f"Persiapan {k['judul']} masih kurang {angka(k['status']['kurang_jam'])} jam sebelum tenggat. "
-                    "Mulai hari ini, atau tambah jam belajar.")
-            hasil.append({"jenis": "kurang", "teks": teks})
-        else:
-            hasil.append({"jenis": "lewat", "teks": f"{k['judul']} sudah lewat tenggat. "
-                                                   "Tandai selesai atau ubah tanggalnya."})
+        hasil.append({"jenis": "lewat", "teks": f"{k['judul']} sudah lewat tenggat. "
+                                               "Tandai selesai atau ubah tanggalnya."})
     for h in beban.peringatan_dini(prakiraan_hari_ini):
         selisih = (datetime.strptime(h["tanggal"], "%Y-%m-%d").date() - hari_ini).days
         nama = "Hari ini" if selisih == 0 else "Besok" if selisih == 1 else h["hari"]
         hasil.append({"jenis": "badai", "teks": f"{nama} kelihatan berat ({h['alasan']}). "
                                                "Cicil dari sekarang dan jaga jam tidur."})
+    return hasil
+
+
+def banner_kurang(daftar_deadline, kartu, jadwal, hari_ini, libur, user_id=DEFAULT_USER_ID):
+    """Banner pilihan aksi untuk deadline yang masih kekurangan waktu sebelum tenggat."""
+    dl_map = {d.id: d for d in daftar_deadline}
+    kurang_list = [k for k in kartu if k["status"]["kode"] == "kurang" and k["status"]["kurang_jam"] > 0]
+    if not kurang_list:
+        return []
+    khusus_map = {
+        x.tanggal: x
+        for x in KapasitasKhusus.query.filter(
+            KapasitasKhusus.user_id == user_id, KapasitasKhusus.tanggal >= hari_ini
+        ).all()
+    }
+    sesi_aktif = SesiPersiapan.query.filter(
+        SesiPersiapan.user_id == user_id,
+        SesiPersiapan.status == "rencana",
+        SesiPersiapan.tanggal >= hari_ini,
+    ).all()
+    profil = db.session.get(Profil, user_id)
+    jendela_menit = (
+        penjadwal.menit(profil.jam_belajar_selesai) - penjadwal.menit(profil.jam_belajar_mulai)
+        if profil else 14 * 60
+    )
+
+    hasil = []
+    for k in kurang_list:
+        d = dl_map.get(k["id"])
+        if d is None:
+            continue
+        akhir, _ = penjadwal.batas_deadline(d)
+        if akhir < hari_ini:
+            continue
+        rentang_hari = min(14, (akhir - hari_ini).days + 1)
+        tgl_tambah = None
+        ruang_terbesar = -1
+        tgl_libur = None
+        for i in range(rentang_hari):
+            tgl = hari_ini + timedelta(days=i)
+            khusus = khusus_map.get(tgl)
+            libur_hari = tgl.weekday() in libur and not (khusus and khusus.buka_libur)
+            if libur_hari:
+                if tgl_libur is None:
+                    tgl_libur = tgl
+                continue
+            kuliah_m = sum(
+                penjadwal.menit(j.jam_selesai) - penjadwal.menit(j.jam_mulai)
+                for j in jadwal if j.hari == tgl.weekday()
+            )
+            sesi_m = sum(s.menit for s in sesi_aktif if s.tanggal == tgl)
+            sisa_ruang = jendela_menit - kuliah_m - sesi_m
+            if sisa_ruang > ruang_terbesar:
+                ruang_terbesar = sisa_ruang
+                tgl_tambah = tgl
+
+        tambah_menit = min(240, max(30, int((k["status"]["kurang_jam"] * 60 + 29) // 30) * 30))
+        ada_saingan = any(s.deadline_id != d.id and s.tanggal <= akhir for s in sesi_aktif)
+        bisa_prioritas = (not d.prioritas) and ada_saingan
+        hasil.append({
+            "id": d.id,
+            "judul": d.judul,
+            "kurang_jam": k["status"]["kurang_jam"],
+            "kurang_teks": angka(k["status"]["kurang_jam"]),
+            "form": k["form"],
+            "tambah_jam": (
+                {
+                    "tanggal": tgl_tambah.isoformat(),
+                    "menit": tambah_menit,
+                    "label": f"Tambah {angka(tambah_menit / 60)} jam {layanan_jadwal.NAMA_HARI[tgl_tambah.weekday()]}",
+                }
+                if tgl_tambah else None
+            ),
+            "buka_libur": (
+                {
+                    "tanggal": tgl_libur.isoformat(),
+                    "label": f"Pakai hari {layanan_jadwal.NAMA_HARI[tgl_libur.weekday()]}",
+                }
+                if tgl_libur else None
+            ),
+            "prioritaskan": (
+                {
+                    "id": d.id,
+                    "label": f"Prioritaskan {d.singkatan or beban.nama_pendek(d.judul, 18)}",
+                }
+                if bisa_prioritas else None
+            ),
+            "turunkan_target": {"id": d.id, "label": "Turunkan target"},
+        })
     return hasil
 
 
@@ -203,7 +288,7 @@ def lengkapi_saran(daftar_hari, jadwal, user_id=DEFAULT_USER_ID):
     return daftar_hari
 
 
-def _sesi_tampil(s):
+def _sesi_tampil(s, pakai_darurat=False, pakai_libur=False):
     d = s.deadline
     selesai = s.status == "selesai"
     waktu_teks = f"{jam_titik(s.jam_mulai)}–{jam_titik(s.jam_selesai)}"
@@ -236,6 +321,8 @@ def _sesi_tampil(s):
         "dikunci": s.dikunci,
         "estimasi_jam": d.estimasi_jam,
         "progres": d.progres,
+        "target_progres": s.target_progres,
+        "cara_sisa": d.cara_sisa or "gabungan",
         "menit_terpakai": estimasi.menit_terpakai(d),
         "menit_berikutnya": sum(x.menit for x in berikut),
         "jumlah_berikutnya": len(berikut),
@@ -249,6 +336,7 @@ def _sesi_tampil(s):
         "tipe": "sesi", "id": s.id, "deadline_id": d.id, "warna": warna(d.id), "label": label,
         "judul_deadline": d.judul, "mulai": s.jam_mulai, "selesai_jam": s.jam_selesai,
         "durasi": angka(s.menit / 60), "selesai": selesai, "dikunci": s.dikunci,
+        "pakai_darurat": pakai_darurat, "pakai_libur": pakai_libur,
         "label_pendek": d.singkatan or beban.nama_pendek(d.judul, 18),
         "ikon": IKON_SESI.get(d.jenis, "ti-pencil"),
         "tanggal": s.tanggal.isoformat(),
@@ -258,7 +346,7 @@ def _sesi_tampil(s):
     }
 
 
-def kegiatan_hari(tanggal, jadwal, sesi, deadline_hari):
+def kegiatan_hari(tanggal, jadwal, sesi, deadline_hari, sesi_info=None):
     """Kuliah (+agenda), sesi persiapan, dan tenggat kumpul satu hari, urut menurut jam mulai."""
     agenda = {d.jadwal_id: d for d in deadline_hari if d.tempat == "kelas"}
     sekarang = waktu.sekarang()
@@ -288,7 +376,8 @@ def kegiatan_hari(tanggal, jadwal, sesi, deadline_hari):
                      "jam_selesai": j.jam_selesai.strftime("%H:%M"), "ruang": ruang or "",
                      "semester": j.semester or ""},
         })
-    hasil += [_sesi_tampil(s) for s in sesi]
+    sesi_info = sesi_info or {}
+    hasil += [_sesi_tampil(s, *sesi_info.get(s.id, (False, False))) for s in sesi]
     # Agenda yang jadwalnya sudah tidak ada tetap ditampilkan sebagai penanda di jam tenggat
     for d in [x for x in deadline_hari if x.tempat == "kumpul"] + list(agenda.values()):
         jam = d.jam or time(23, 59)
@@ -344,12 +433,36 @@ def data_minggu(senin, jadwal, user_id=DEFAULT_USER_ID):
     agenda = beban.agenda_per_hari(senin, 8, user_id)
     kumpul = beban.kumpul_per_hari(senin, 8, user_id)
 
+    profil = db.session.get(Profil, user_id)
+    libur = profil.daftar_libur() if profil else set()
+    maks_belajar = profil.maks_jam_belajar if profil else 4.0
+    khusus_map = {
+        x.tanggal: x
+        for x in KapasitasKhusus.query.filter(
+            KapasitasKhusus.user_id == user_id, KapasitasKhusus.tanggal >= senin, KapasitasKhusus.tanggal <= akhir
+        ).all()
+    }
+    kejar_ids = {
+        d.id for d in Deadline.query.filter_by(user_id=user_id, selesai=False).all()
+        if penjadwal.adalah_kejar(d, hari_ini, libur)
+    }
+
     hari = []
     for i in range(7):
         tgl = senin + timedelta(days=i)
         cuaca = beban.skor_hari(tgl, user_id, jadwal, daftar_aktif, persiapan, agenda, kumpul)
         sesi_hari = [s for s in sesi if s.tanggal == tgl]
-        kegiatan = kegiatan_hari(tgl, jadwal, sesi_hari, [d for d in deadline if d.tanggal == tgl])
+        kap_normal = max(30, round((maks_belajar - 0.5 * cuaca["komponen"]["jam_kuliah"]) * 60))
+        if tgl in khusus_map:
+            kap_normal += khusus_map[tgl].tambah_menit
+        total_sesi = sum(s.menit for s in sesi_hari if s.status == "rencana")
+        hari_darurat = total_sesi > kap_normal
+        hari_libur = tgl.weekday() in libur
+        sesi_info = {
+            s.id: (hari_darurat and s.deadline_id in kejar_ids, hari_libur and s.status == "rencana")
+            for s in sesi_hari
+        }
+        kegiatan = kegiatan_hari(tgl, jadwal, sesi_hari, [d for d in deadline if d.tanggal == tgl], sesi_info)
         besok = sorted(j.jam_mulai for j in jadwal if j.hari == (tgl + timedelta(days=1)).weekday())
         besok_pagi = jam_titik(besok[0]) if besok and besok[0] < layanan_jadwal.BATAS_KULIAH_PAGI else None
         hari.append({

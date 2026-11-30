@@ -151,6 +151,7 @@ def validasi_deadline(form, lama=None):
         form, "estimasi_jam", "Perkiraan waktu", estimasi.ESTIMASI_MIN, estimasi.ESTIMASI_MAKS, default=saran))
     if lama is not None:
         data["progres"] = ambil_angka(form, "progres", "Progres", 0, 100, bulat=True, default=lama.progres)
+        data["prioritas"] = form.get("prioritas") == "1"
     return data
 
 
@@ -188,6 +189,8 @@ def render_rencana(minggu=None, status=200, dialog=None):
     selesai = (Deadline.query.filter_by(user_id=DEFAULT_USER_ID, selesai=True)
                .order_by(Deadline.tanggal.desc()).limit(30).all())
     minggu_data = rencana.data_minggu(senin, jadwal)
+    daftar_aktif = rencana.deadline_aktif_urut()
+    banner = rencana.banner_kurang(daftar_aktif, kartu, jadwal, hari_ini, libur)
 
     indeks = (hari_ini - senin).days
     dipilih = indeks if 0 <= indeks < 7 else 0
@@ -205,6 +208,7 @@ def render_rencana(minggu=None, status=200, dialog=None):
         kelompok=rencana.kelompok_deadline(kartu, hari_ini),
         selesai=[rencana.kartu_deadline(d, hari_ini, libur) for d in selesai],
         peringatan=rencana.peringatan(kartu, beban.prakiraan_beban(hari_ini, 3), hari_ini),
+        banner_kurang=banner,
         jadwal=jadwal,
         semester_aktif=aktif,
         semua_semester=layanan_jadwal.daftar_semester(),
@@ -289,6 +293,7 @@ def deadline_selesai(id):
     item = _deadline_atau_404(id)
     item.selesai = not item.selesai
     if item.selesai:
+        item.prioritas = False
         try:
             jam = ambil_angka(request.form, "jam_nyata", "Total jam", 0.5, estimasi.ESTIMASI_MAKS)
         except ValidasiError:

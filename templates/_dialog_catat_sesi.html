@@ -1,5 +1,7 @@
 {# Dialog "Catat sesi" — dipakai bersama oleh Beranda dan Rencana #}
-<dialog class="lembar dialog-catat" id="dialog-catat-sesi" aria-labelledby="judul-catat-sesi" data-url="{{ url_for('api.ubah_sesi', id=0) }}">
+<dialog class="lembar dialog-catat" id="dialog-catat-sesi" aria-labelledby="judul-catat-sesi"
+        data-url="{{ url_for('api.ubah_sesi', id=0) }}"
+        data-url-pratinjau="{{ url_for('api.pratinjau_sesi', id=0) }}">
   <div class="lembar-pegangan" aria-hidden="true"></div>
   <div class="lembar-isi">
     <div class="lembar-kepala">
@@ -28,6 +30,7 @@
           <div class="wadah-geser-progres">
             <input type="range" id="geser-progres" min="0" max="100" step="5" value="0" aria-label="Progres keseluruhan, persen">
             <span class="penanda-progres" id="penanda-progres" aria-hidden="true"></span>
+            <span class="penanda-target" id="penanda-target" aria-hidden="true" hidden></span>
           </div>
           <label class="kotak-angka-progres">
             <input type="number" id="angka-progres" min="0" max="100" step="1" value="0" inputmode="numeric" aria-label="Progres keseluruhan, persen">
@@ -35,12 +38,40 @@
           </label>
           <span class="teks-pendukung catat-sebelumnya" id="teks-sebelumnya">(sebelumnya 0%)</span>
         </div>
-        <button type="button" class="tombol-kecil" id="tombol-beres-100">Sudah beres 100%</button>
+        <div class="baris-target-progres">
+          <span class="teks-pendukung" id="teks-target-sesi" hidden></span>
+          <button type="button" class="tombol-kecil" id="tombol-beres-100">Sudah beres 100%</button>
+        </div>
       </div>
+
+      <div class="kotak-tertinggal" id="kotak-tertinggal" role="status" hidden>
+        <p class="judul-tertinggal" id="judul-tertinggal"></p>
+        <p id="ringkas-tertinggal"></p>
+        <div class="pilihan-cara-sisa">
+          <label class="radio-tertinggal">
+            <input type="radio" name="cara_sisa" value="gabungan" checked>
+            <span>Tambah sesi sesuai perkiraan ini</span>
+          </label>
+          <label class="radio-tertinggal">
+            <input type="radio" name="cara_sisa" value="estimasi">
+            <span id="label-cara-estimasi">Tetap pakai perkiraan awal</span>
+          </label>
+        </div>
+      </div>
+
+      <p class="catatan-lebih-cepat" id="teks-lebih-cepat" role="status" hidden>Lebih cepat dari rencana. Sisa sesi akan dipersingkat.</p>
 
       <div class="kotak-pratinjau" id="pratinjau-sisa-sesi" aria-live="polite">
         <p id="teks-pratinjau-sisa"></p>
         <p class="peringatan-batas" id="peringatan-batas-sesi" hidden></p>
+      </div>
+
+      <div class="kotak-dampak" id="kotak-dampak" role="status" hidden>
+        <p class="status-dampak" id="status-dampak" hidden></p>
+        <div id="isi-dampak" hidden>
+          <p class="judul-dampak"><strong>Rencana akan berubah:</strong></p>
+          <ul class="daftar-dampak" id="daftar-dampak"></ul>
+        </div>
       </div>
 
       <div class="panel-selesai-100" id="panel-selesai-100" hidden>
