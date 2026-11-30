@@ -55,9 +55,9 @@ def periksa_baris(daftar):
     for item in daftar[:BARIS_MAKS]:
         if not isinstance(item, dict):
             continue
-        matkul = _teks(item.get("matkul"))[:150]
+        matkul = layanan_jadwal.rapikan_matkul(_teks(item.get("matkul"))[:150])
         baris = {"matkul": matkul, "hari": None, "jam_mulai": "", "jam_selesai": "",
-                 "ruang": _teks(item.get("ruang"))[:50]}
+                 "ruang": (layanan_jadwal.rapikan_ruang(_teks(item.get("ruang"))) or "")[:50]}
         masalah = []
         if not matkul:
             masalah.append("nama mata kuliah")

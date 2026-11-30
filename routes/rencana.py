@@ -202,6 +202,7 @@ def render_rencana(minggu=None, status=200, dialog=None):
         minggu_ini=0 <= indeks < 7,
         dipilih=dipilih,
         kartu=kartu,
+        kelompok=rencana.kelompok_deadline(kartu, hari_ini),
         selesai=[rencana.kartu_deadline(d, hari_ini, libur) for d in selesai],
         peringatan=rencana.peringatan(kartu, beban.prakiraan_beban(hari_ini, 3), hari_ini),
         jadwal=jadwal,

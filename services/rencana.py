@@ -9,8 +9,11 @@ from models import DEFAULT_USER_ID, Deadline, Profil, SesiPersiapan, db
 from services import beban, estimasi, penjadwal, prediksi, waktu
 from services import jadwal as layanan_jadwal
 
-TINGGI_JAM = 48  # px per jam di grid
-JAM_AWAL, JAM_AKHIR = 7, 21
+TINGGI_JAM = 56  # px per jam di grid (sama dengan --tinggi-jam di CSS)
+JAM_AWAL, JAM_AKHIR = 7, 21  # rentang minimal grid
+TINGGI_NORMAL, TINGGI_PENDEK = 64, 40  # batas kelas_tinggi blok (px)
+IKON_SESI = {"tugas": "ti-pencil", "praktikum": "ti-pencil", "kuis": "ti-book", "ujian": "ti-book",
+             "presentasi": "ti-presentation"}
 JUMLAH_WARNA = 5  # kelas CSS .dl-0 .. .dl-4
 
 BULAN_PENDEK = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
@@ -67,7 +70,7 @@ def tindakan_berikutnya(d, status, sekarang=None):
     """Baris "berikutnya" di kartu deadline: {"teks", "atur"} (atur = tautan ke pengaturan jam belajar)."""
     sekarang = sekarang or waktu.sekarang()
     if status["kode"] == "kurang" and status["kurang_jam"]:
-        return {"teks": f"Kurang {angka(status['kurang_jam'])} jam, atur jam belajar", "atur": True}
+        return {"teks": f"Kurang {angka(status['kurang_jam'])} jam", "atur": True}
     if status["kode"] == "kurang":
         return {"teks": "Tandai selesai atau ubah tanggalnya", "atur": False}
     nanti = sorted((s for s in d.sesi if s.status == "rencana"
@@ -76,17 +79,45 @@ def tindakan_berikutnya(d, status, sekarang=None):
     if not nanti:
         return {"teks": "Persiapan beres", "atur": False}
     s = nanti[0]
-    return {"teks": f"Berikutnya: {tgl_pendek(s.tanggal)} {jam_titik(s.jam_mulai)} · {angka(s.menit / 60)} jam",
-            "atur": False}
+    selisih = (s.tanggal - sekarang.date()).days
+    kapan = (layanan_jadwal.NAMA_HARI[s.tanggal.weekday()][:3] if selisih < 7
+             else f"{s.tanggal.day} {BULAN_PENDEK[s.tanggal.month - 1]}")
+    return {"teks": f"Berikutnya: {kapan} {jam_titik(s.jam_mulai)} · {angka(s.menit / 60)} jam", "atur": False}
+
+
+def tingkat_h(selisih_hari):
+    """Kelas warna keterangan H: lewat/H-0/H-1 'bahaya', H-2/H-3 'peringatan'."""
+    if selisih_hari <= 1:
+        return "bahaya"
+    return "peringatan" if selisih_hari <= 3 else ""
+
+
+def kelompok_deadline(kartu, hari_ini):
+    """Kartu deadline (sudah urut) dikelompokkan: lewat, minggu ini, minggu depan, nanti.
+
+    Mengembalikan [{"kunci", "judul", "isi"}] hanya untuk kelompok yang berisi.
+    """
+    minggu_ini = hari_ini + timedelta(days=6 - hari_ini.weekday())
+    minggu_depan = minggu_ini + timedelta(days=7)
+    nama = [("lewat", "Lewat tenggat"), ("minggu_ini", "Minggu ini"), ("minggu_depan", "Minggu depan"),
+            ("nanti", "Nanti")]
+    isi = {k: [] for k, _ in nama}
+    for k in kartu:
+        tgl = k["tanggal"]
+        kunci = ("lewat" if tgl < hari_ini else "minggu_ini" if tgl <= minggu_ini
+                 else "minggu_depan" if tgl <= minggu_depan else "nanti")
+        isi[kunci].append(k)
+    return [{"kunci": k, "judul": j, "isi": isi[k]} for k, j in nama if isi[k]]
 
 
 def kartu_deadline(d, hari_ini, libur):
     status = penjadwal.status_deadline(d, hari_ini, libur)
-    awalan = "Di kelas" if d.tempat == "kelas" else "Kumpul"
+    awalan = "Di kelas · " if d.tempat == "kelas" else ""
     jam = f" {jam_titik(d.jam)}" if d.jam else ""
     return {
         "id": d.id, "judul": d.judul, "jenis": d.jenis, "jenis_nama": estimasi.JENIS[d.jenis],
-        "h": keterangan_h(d, hari_ini), "tenggat": f"{awalan} · {tgl_pendek(d.tanggal)}{jam}",
+        "h": keterangan_h(d, hari_ini), "tenggat": f"{awalan}{tgl_pendek(d.tanggal)}{jam}",
+        "tanggal": d.tanggal, "tingkat_h": tingkat_h((d.tanggal - hari_ini).days),
         "progres": d.progres, "warna": warna(d.id), "status": status,
         "berikutnya": tindakan_berikutnya(d, status),
         # Isian awal dialog edit
@@ -102,8 +133,9 @@ def kartu_deadline(d, hari_ini, libur):
 
 
 def deadline_aktif_urut(user_id=DEFAULT_USER_ID):
-    return (Deadline.query.filter_by(user_id=user_id, selesai=False)
-            .order_by(Deadline.tanggal, Deadline.jam, Deadline.bobot.desc()).all())
+    """Deadline belum selesai, paling dekat dulu menurut (tanggal, jam)."""
+    daftar = Deadline.query.filter_by(user_id=user_id, selesai=False).all()
+    return sorted(daftar, key=lambda d: (d.tanggal, d.jam or time(23, 59), -d.bobot, d.id))
 
 
 def libur_pengguna(user_id=DEFAULT_USER_ID):
@@ -177,10 +209,11 @@ def _sesi_tampil(s):
         "tipe": "sesi", "id": s.id, "deadline_id": d.id, "warna": warna(d.id), "label": label_sesi(d),
         "judul_deadline": d.judul, "mulai": s.jam_mulai, "selesai_jam": s.jam_selesai,
         "durasi": angka(s.menit / 60), "selesai": s.status == "selesai", "dikunci": s.dikunci,
-        "pendek": s.menit <= 60,  # blok pendek: satu baris judul pendek, baris jam disembunyikan
         "label_pendek": d.singkatan or beban.nama_pendek(d.judul, 18),
+        "ikon": IKON_SESI.get(d.jenis, "ti-pencil"),
         "tanggal": s.tanggal.isoformat(),
         "sub": f"{jam_titik(s.jam_mulai)}–{jam_titik(s.jam_selesai)} · {angka(s.menit / 60)} jam",
+        "jam_teks": f"{jam_titik(s.jam_mulai)}–{jam_titik(s.jam_selesai)}",
     }
 
 
@@ -193,12 +226,25 @@ def kegiatan_hari(tanggal, jadwal, sesi, deadline_hari):
         if j.hari != tanggal.weekday():
             continue
         d = agenda.pop(j.id, None)
+        nama = layanan_jadwal.rapikan_matkul(j.matkul)
+        ruang = layanan_jadwal.rapikan_ruang(j.ruang)
+        pendek = layanan_jadwal.ruang_pendek(ruang) if ruang else ""
+        jam_teks = f"{jam_titik(j.jam_mulai)}–{jam_titik(j.jam_selesai)}"
+        lewat = datetime.combine(tanggal, j.jam_selesai) <= sekarang
+        agenda_blok = {"kata": kata_agenda(d), "judul": d.judul, "warna": warna(d.id), "id": d.id} if d else None
         hasil.append({
-            "tipe": "kuliah", "lewat": datetime.combine(tanggal, j.jam_selesai) <= sekarang, "id": j.id, "label": j.matkul, "mulai": j.jam_mulai, "selesai_jam": j.jam_selesai,
-            "sub": f"{jam_titik(j.jam_mulai)}–{jam_titik(j.jam_selesai)}" + (f" · {j.ruang}" if j.ruang else ""),
-            "agenda": {"kata": kata_agenda(d), "judul": d.judul, "warna": warna(d.id), "id": d.id} if d else None,
-            "form": {"matkul": j.matkul, "hari": j.hari, "jam_mulai": j.jam_mulai.strftime("%H:%M"),
-                     "jam_selesai": j.jam_selesai.strftime("%H:%M"), "ruang": j.ruang or "",
+            "tipe": "kuliah", "lewat": lewat, "id": j.id, "label": nama,
+            "mulai": j.jam_mulai, "selesai_jam": j.jam_selesai, "ikon": "ti-school",
+            "jam_teks": jam_teks, "ruang": ruang or "", "ruang_pendek": pendek,
+            "sub": jam_teks + (f" · {pendek}" if pendek else ""),
+            "agenda": agenda_blok,
+            "aria": (f"Kuliah {nama}, {layanan_jadwal.NAMA_HARI[j.hari]} {jam_teks}"
+                     + (f", ruang {ruang}" if ruang else "") + (", sudah lewat" if lewat else "")
+                     + (f", ada {agenda_blok['kata'].lower()}" if agenda_blok else "") + ". Buka detail."),
+            "detail": {"nama": nama, "waktu": f"{tgl_panjang(tanggal)}, {jam_teks}", "ruang": ruang or "",
+                       "agenda": f"{agenda_blok['kata']}: {agenda_blok['judul']}" if agenda_blok else ""},
+            "form": {"matkul": nama, "hari": j.hari, "jam_mulai": j.jam_mulai.strftime("%H:%M"),
+                     "jam_selesai": j.jam_selesai.strftime("%H:%M"), "ruang": ruang or "",
                      "semester": j.semester or ""},
         })
     hasil += [_sesi_tampil(s) for s in sesi]
@@ -212,14 +258,34 @@ def kegiatan_hari(tanggal, jadwal, sesi, deadline_hari):
     return sorted(hasil, key=lambda x: (x["mulai"], x["tipe"] != "kuliah"))
 
 
+def kelas_tinggi(tinggi):
+    """Isi blok menurut tingginya (px): normal (nama 2 baris + jam/ruang), pendek, atau mini."""
+    if tinggi >= TINGGI_NORMAL:
+        return ""
+    return "pendek" if tinggi >= TINGGI_PENDEK else "mini"
+
+
 def _posisi(blok, jam_awal, jam_akhir):
-    """Posisi (px) blok di grid."""
+    """Posisi (px) blok di grid dan kelas isinya."""
     atas_menit = penjadwal.menit(blok["mulai"]) - jam_awal * 60
     blok["top"] = round(min(atas_menit, (jam_akhir - jam_awal) * 60) / 60 * TINGGI_JAM)
     if blok["tipe"] != "tenggat":
         durasi = penjadwal.menit(blok["selesai_jam"]) - penjadwal.menit(blok["mulai"])
         blok["tinggi"] = max(22, round(durasi / 60 * TINGGI_JAM) - 4)
+        blok["kelas_tinggi"] = kelas_tinggi(blok["tinggi"])
+        # Label agenda memakan satu baris: nama matkul dibatasi 1 baris kalau ruangnya tidak cukup
+        blok["judul_satu"] = bool(blok.get("agenda")) and blok["tinggi"] < 84
     return blok
+
+
+def rentang_jam(kegiatan, jendela=None):
+    """(jam_awal, jam_akhir) grid: mencakup semua kegiatan dan jendela belajar, minimal 07.00-21.00."""
+    awal = [JAM_AWAL] + [x["mulai"].hour for x in kegiatan]
+    akhir = [JAM_AKHIR] + [-(-penjadwal.menit(x["selesai_jam"]) // 60) for x in kegiatan]
+    if jendela:
+        awal.append(jendela[0].hour)
+        akhir.append(-(-penjadwal.menit(jendela[1]) // 60))
+    return min(awal), min(24, max(akhir))
 
 
 def data_minggu(senin, jadwal, user_id=DEFAULT_USER_ID):
@@ -262,8 +328,12 @@ def data_minggu(senin, jadwal, user_id=DEFAULT_USER_ID):
 
     # Rentang jam grid melebar kalau ada kegiatan di luar 07.00-21.00
     semua = [x for h in hari for x in h["kegiatan"]]
-    jam_awal = min([JAM_AWAL] + [x["mulai"].hour for x in semua])
-    jam_akhir = max([JAM_AKHIR] + [-(-penjadwal.menit(x["selesai_jam"]) // 60) for x in semua])
+    profil = db.session.get(Profil, user_id)
+    jendela = (profil.jam_belajar_mulai, profil.jam_belajar_selesai) if profil else None
+    jam_awal, jam_akhir = rentang_jam(semua, jendela)
+    for h in hari:
+        # Hari tanpa kuliah dan sesi tampil sebagai kolom ringkas
+        h["ringkas"] = not any(x["tipe"] in ("kuliah", "sesi") for x in h["kegiatan"])
     for h in hari:
         for blok in h["kegiatan"]:
             _posisi(blok, jam_awal, jam_akhir)
@@ -277,6 +347,8 @@ def data_minggu(senin, jadwal, user_id=DEFAULT_USER_ID):
         "hari": hari,
         "label_jam": [{"teks": f"{j:02d}.00", "top": (j - jam_awal) * TINGGI_JAM}
                       for j in range(jam_awal, jam_akhir + 1)],
+        "garis_setengah": [round((j - jam_awal + 0.5) * TINGGI_JAM) for j in range(jam_awal, jam_akhir)],
+        "tinggi_jam": TINGGI_JAM,
         "tinggi": (jam_akhir - jam_awal) * TINGGI_JAM,
         "garis_sekarang": garis_sekarang,
     }

@@ -15,7 +15,7 @@
   <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
   {% block head %}{% endblock %}
 </head>
-<body>
+<body class="{% block kelas_body %}{% endblock %}">
 {% set wadah_toast = namespace(teks="") %}
 {# Menu aktif mengikuti halaman induknya: form riwayat -> Insight #}
 {% set nav_ep = request.endpoint or '' %}
@@ -31,16 +31,16 @@
   ('profil', 'profil.profil', 'ti-user', 'Profil'),
 ] %}
 
-<div class="app">
+<div class="app {% block kelas_app %}{% endblock %}">
   {# Sidebar (laptop) #}
   <aside class="sidebar" aria-label="Navigasi utama">
     <a class="merek" href="{{ url_for('main.dashboard') }}" aria-label="Prakira, ke Beranda">
-      <span class="merek-sk">Pra</span>kira
+      <span class="merek-sk">Pra</span><span class="merek-sisa">kira</span>
     </a>
     <nav class="nav-samping">
       {% for kunci, endpoint, ikon, label in nav_menu %}
-        <a href="{{ url_for(endpoint) }}" {% if nav_aktif == kunci %}aria-current="page"{% endif %}>
-          <i class="ti {{ ikon }} ikon" aria-hidden="true"></i>{{ label }}
+        <a href="{{ url_for(endpoint) }}" title="{{ label }}" {% if nav_aktif == kunci %}aria-current="page"{% endif %}>
+          <i class="ti {{ ikon }} ikon" aria-hidden="true"></i><span class="label-nav">{{ label }}</span>
         </a>
       {% endfor %}
     </nav>

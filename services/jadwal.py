@@ -31,6 +31,72 @@ _HARI_KE_ANGKA = {
     "sabtu": 5, "sab": 5, "saturday": 5, "sat": 5,
 }
 
+# ---------------------------------------------------------------------------
+# Merapikan nama mata kuliah dan ruang dari KRS (fungsi murni)
+# ---------------------------------------------------------------------------
+
+SINGKATAN_TETAP = {"AI", "RPL", "IoT", "UI", "UX", "PBO", "SIM", "KKN", "SQL", "TI", "SI",
+                   "II", "III", "IV", "VI"}
+_SINGKATAN = {s.upper(): s for s in SINGKATAN_TETAP}
+KATA_SAMBUNG = {"dan", "di", "ke", "dari", "untuk"}
+
+
+def _huruf_awal_kapital(kata):
+    """'(PRAKTIKUM)' -> '(Praktikum)', 'LAB.MULTIMEDIA' -> 'Lab.multimedia'."""
+    for i, c in enumerate(kata):
+        if c.isalpha():
+            return kata[:i] + c.upper() + kata[i + 1:].lower()
+    return kata
+
+
+def rapikan_matkul(teks):
+    """Kalau teks huruf kapital semua, ubah ke Huruf Awal Kapital, kecuali kata di
+    SINGKATAN_TETAP dan kata sambung kecil ('dan', 'di', 'ke', 'dari', 'untuk') yang
+    bukan kata pertama. Teks yang sudah campuran besar-kecil tidak diubah."""
+    teks = " ".join((teks or "").split())
+    if not any(c.isalpha() for c in teks) or teks != teks.upper():
+        return teks
+    hasil = []
+    for i, kata in enumerate(teks.split(" ")):
+        inti = kata.strip("()[],.:;-")
+        if inti.upper() in _SINGKATAN:
+            hasil.append(kata.replace(inti, _SINGKATAN[inti.upper()]))
+        elif i > 0 and kata.lower() in KATA_SAMBUNG:
+            hasil.append(kata.lower())
+        else:
+            hasil.append(_huruf_awal_kapital(kata))
+    return " ".join(hasil)
+
+
+def rapikan_ruang(teks):
+    """Spasi ganda dirapikan dan '( RF 6)' menjadi '(RF 6)'. Dipakai saat impor dan simpan."""
+    teks = " ".join((teks or "").split())
+    teks = re.sub(r"\(\s+", "(", teks)
+    teks = re.sub(r"\s+\)", ")", teks)
+    teks = re.sub(r"\s+,", ",", teks)
+    return teks or None
+
+
+def ruang_pendek(teks, maks=16):
+    """Bagian paling khas dari nama ruang untuk ditampilkan di blok.
+    'R. Kuliah (RF 6), GEDUNG RF' -> 'RF 6'
+    'R. AVA A/Lab. Micro, GEDUNG MEDIA, AULA dan RUANG' -> 'R. AVA A'
+    Aturan: kalau ada isi dalam kurung, pakai itu; kalau tidak, ambil bagian sebelum
+    koma atau garis miring pertama; potong di `maks` karakter dengan '…'."""
+    teks = rapikan_ruang(teks) or ""
+    kurung = re.search(r"\(([^)]+)\)", teks)
+    if kurung and kurung.group(1).strip():
+        teks = kurung.group(1).strip()
+    else:
+        teks = re.split(r"[,/]", teks, maxsplit=1)[0].strip()
+    if len(teks) <= maks:
+        return teks
+    potong = teks[: maks - 1]
+    if " " in potong:
+        potong = potong[: potong.rindex(" ")]
+    return potong.rstrip(" .,-") + "…"
+
+
 BATAS_KULIAH_PAGI = time(8, 0)  # kuliah yang mulai sebelum jam ini dianggap kuliah pagi
 KOLOM_WAJIB = ["matkul", "hari", "jam_mulai", "jam_selesai"]
 
@@ -80,7 +146,7 @@ def validasi_sesi(sesi):
         if nilai is None or (not isinstance(nilai, (time, datetime)) and pd.isna(nilai)) or str(nilai).strip() == "":
             raise ValueError(f"kolom {kolom} kosong")
 
-    matkul = str(sesi.get("matkul")).strip()
+    matkul = rapikan_matkul(str(sesi.get("matkul")))
     if not matkul:
         raise ValueError("nama mata kuliah kosong")
     if len(matkul) > 150:
@@ -93,7 +159,7 @@ def validasi_sesi(sesi):
         raise ValueError("jam mulai harus sebelum jam selesai")
 
     ruang = sesi.get("ruang")
-    ruang = None if ruang is None or pd.isna(ruang) else str(ruang).strip() or None
+    ruang = None if ruang is None or pd.isna(ruang) else rapikan_ruang(str(ruang))
     if ruang and len(ruang) > 50:
         raise ValueError("ruang maksimal 50 karakter")
 
@@ -267,6 +333,17 @@ def jumlah_per_semester(user_id=DEFAULT_USER_ID):
     hasil = (db.session.query(JadwalKuliah.semester, db.func.count(JadwalKuliah.id))
              .filter_by(user_id=user_id).group_by(JadwalKuliah.semester).all())
     return dict(hasil)
+
+
+def usulan_rapikan(user_id=DEFAULT_USER_ID):
+    """Pratinjau perapian nama matkul dan ruang yang sudah tersimpan: [(baris, matkul_baru, ruang_baru)]."""
+    hasil = []
+    for j in JadwalKuliah.query.filter_by(user_id=user_id).order_by(JadwalKuliah.semester, JadwalKuliah.hari,
+                                                                  JadwalKuliah.jam_mulai):
+        matkul, ruang = rapikan_matkul(j.matkul), rapikan_ruang(j.ruang)
+        if matkul != j.matkul or ruang != j.ruang:
+            hasil.append((j, matkul, ruang))
+    return hasil
 
 
 def ganti_nama_jadwal(lama, baru, user_id=DEFAULT_USER_ID):

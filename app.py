@@ -109,6 +109,33 @@ def register_commands(app):
             if h["cuaca_kunci"] in ("hujan", "badai"):
                 click.echo(f"  {h['tanggal']} {h['hari']:<7} {h['skor']:>4}  {h['cuaca_nama']:<6} {h['alasan']}")
 
+    @app.cli.command("rapikan-jadwal")
+    @click.option("--ya", is_flag=True, help="Simpan tanpa bertanya.")
+    def rapikan_jadwal(ya):
+        """Merapikan nama matkul (huruf kapital semua) dan ruang yang sudah tersimpan.
+
+        Menampilkan pratinjau lama -> baru dulu, lalu meminta konfirmasi. Tidak ada baris yang dihapus.
+        """
+        from services.jadwal import NAMA_HARI, usulan_rapikan
+
+        usulan = usulan_rapikan()
+        if not usulan:
+            click.echo("Semua nama mata kuliah dan ruang sudah rapi.")
+            return
+        for j, matkul, ruang in usulan:
+            click.echo(f"{NAMA_HARI[j.hari]} {j.jam_mulai.strftime('%H.%M')} ({j.semester or 'Tanpa nama'})")
+            if matkul != j.matkul:
+                click.echo(f"  matkul: {j.matkul}  ->  {matkul}")
+            if ruang != j.ruang:
+                click.echo(f"  ruang : {j.ruang}  ->  {ruang}")
+        if not ya and not click.confirm(f"Simpan {len(usulan)} perubahan?", default=False):
+            click.echo("Dibatalkan, tidak ada yang diubah.")
+            return
+        for j, matkul, ruang in usulan:
+            j.matkul, j.ruang = matkul, ruang
+        db.session.commit()
+        click.echo(f"{len(usulan)} baris jadwal dirapikan.")
+
     @app.cli.command("hitung-sentimen")
     def hitung_sentimen():
         """Menghitung ulang skor sentimen semua catatan yang punya cerita."""

@@ -2,35 +2,69 @@
 {% from "_ikon_cuaca.html" import ikon_cuaca %}
 {% block title %}Rencana{% endblock %}
 {% block kelas_halaman %}halaman-lebar{% endblock %}
+{% block kelas_app %}app-rail{% endblock %}
+{% block kelas_body %}latar-polos{% endblock %}
 
 {% macro skor_teks(x) -%}{{ x|string|replace('.', ',') }}{%- endmacro %}
 
-{# Satu blok di grid waktu (kuliah, sesi persiapan, atau garis tenggat) #}
+{# Satu blok di grid waktu (kuliah, sesi persiapan, atau garis tenggat).
+   kelas_tinggi: "" = nama 2 baris + jam/ruang, "pendek" = nama 1 baris + jam, "mini" = nama saja. #}
 {% macro blok(b) %}
   {% if b.tipe == 'kuliah' %}
-    <button type="button" class="blok blok-kuliah {{ 'lewat' if b.lewat }} {{ 'blok-agenda dl-' ~ b.agenda.warna if b.agenda }}"
-            style="top: {{ b.top }}px; height: {{ b.tinggi }}px" title="{{ b.label }}, {{ b.sub }}"
+    <button type="button" class="blok blok-kuliah {{ b.kelas_tinggi }} {{ 'lewat' if b.lewat }} {{ 'judul-satu' if b.judul_satu }} {{ 'blok-agenda dl-' ~ b.agenda.warna if b.agenda }}"
+            style="top: {{ b.top }}px; height: {{ b.tinggi }}px"
+            title="{{ b.label }}, {{ b.jam_teks }}{{ ', ' ~ b.ruang if b.ruang }}{{ ', ' ~ b.agenda.kata ~ ': ' ~ b.agenda.judul if b.agenda }}"
             {% if b.agenda %}data-dl="{{ b.agenda.id }}"{% endif %}
-            data-jadwal-id="{{ b.id }}" data-jadwal='{{ b.form|tojson }}'
-            aria-label="Kuliah {{ b.label }} {{ b.sub }}{{ ', sudah lewat' if b.lewat }}{{ ', ' ~ b.agenda.kata ~ ' ' ~ b.agenda.judul if b.agenda }}. Edit jadwal">
-      {% if b.agenda %}<span class="blok-bendera"><i class="ti ti-flag" aria-hidden="true"></i>{{ b.agenda.kata }}</span>{% endif %}
-      <strong class="judul-blok">{{ b.label }}</strong>
-      <span class="blok-sub">{{ b.sub }}</span>
+            data-jadwal-id="{{ b.id }}" data-jadwal='{{ dict(b.form, detail=b.detail)|tojson }}' aria-label="{{ b.aria }}">
+      {% if b.agenda and not b.kelas_tinggi %}<span class="blok-bendera"><i class="ti ti-flag" aria-hidden="true"></i>{{ b.agenda.kata }}</span>{% endif %}
+      {% set ikon %}<i class="ti {{ 'ti-flag' if b.agenda and b.kelas_tinggi else 'ti-school' }} ikon-blok" aria-hidden="true"></i>{% endset %}
+      {# Ikon di baris jam supaya nama matkul mendapat lebar penuh; blok mini hanya punya satu baris #}
+      <strong class="judul-blok">{% if b.kelas_tinggi == 'mini' %}{{ ikon }}{% endif %}{{ b.label }}</strong>
+      {% if b.kelas_tinggi != 'mini' %}<span class="blok-sub">{{ ikon }}{{ b.jam_teks if b.kelas_tinggi else b.sub }}</span>{% endif %}
     </button>
   {% elif b.tipe == 'sesi' %}
-    <button type="button" class="blok blok-sesi dl-{{ b.warna }} {{ 'selesai' if b.selesai }} {{ 'pendek' if b.pendek }}"
+    <button type="button" class="blok blok-sesi dl-{{ b.warna }} {{ b.kelas_tinggi }} {{ 'selesai' if b.selesai }}"
             style="top: {{ b.top }}px; height: {{ b.tinggi }}px" data-dl="{{ b.deadline_id }}" title="{{ b.label }}, {{ b.sub }}"
             data-sesi='{{ {"id": b.id, "label": b.label, "judul": b.judul_deadline, "sub": b.sub, "tanggal": b.tanggal,
                            "jam": b.mulai.strftime("%H:%M"), "selesai": b.selesai, "dikunci": b.dikunci}|tojson }}'
             aria-label="{{ b.label }}, {{ b.sub }}{{ ', selesai' if b.selesai }}{{ ', dikunci' if b.dikunci }}">
-      <strong class="judul-blok">{% if b.selesai %}<i class="ti ti-check" aria-hidden="true"></i> {% elif b.dikunci %}<i class="ti ti-lock" aria-hidden="true"></i> {% endif %}{{ b.label_pendek if b.pendek else b.label }}</strong>
-      <span class="blok-sub">{{ b.sub }}</span>
+      {% set ikon %}<i class="ti {{ 'ti-check' if b.selesai else 'ti-lock' if b.dikunci else b.ikon }} ikon-blok" aria-hidden="true"></i>{% endset %}
+      <strong class="judul-blok">{% if b.kelas_tinggi == 'mini' %}{{ ikon }}{% endif %}{{ b.label_pendek if b.kelas_tinggi else b.label }}</strong>
+      {% if b.kelas_tinggi != 'mini' %}<span class="blok-sub">{{ ikon }}{{ b.jam_teks if b.kelas_tinggi else b.sub }}</span>{% endif %}
     </button>
   {% else %}
     <div class="blok-tenggat dl-{{ b.warna }}" style="top: {{ b.top }}px" data-dl="{{ b.deadline_id }}">
       <span title="{{ b.sub }}"><i class="ti ti-flag" aria-hidden="true"></i>{{ b.label }}<span class="tenggat-judul"> · {{ b.sub }}</span></span>
     </div>
   {% endif %}
+{% endmacro %}
+
+{# Satu deadline di panel kiri #}
+{% macro baris_dl(d) %}
+  <li class="baris-dl dl-{{ d.warna }}">
+    <button type="button" class="kartu-sorot" data-sorot="{{ d.id }}" aria-pressed="false" title="{{ d.jenis_nama }}: {{ d.judul }}">
+      <span class="dl-judul"><i class="titik-dl" aria-hidden="true"></i><strong>{{ d.judul }}</strong></span>
+      <span class="dl-waktu">{{ d.tenggat }} · <span class="tingkat-{{ d.tingkat_h }}">{{ d.h }}</span></span>
+      <span class="dl-progres">
+        <span class="dl-batang" role="progressbar" aria-valuenow="{{ d.progres }}" aria-valuemin="0" aria-valuemax="100" aria-label="Progres"><span style="width: {{ d.progres }}%"></span></span>
+        <span>{{ d.progres }}%</span>
+      </span>
+    </button>
+    <p class="dl-berikut">
+      {% if d.berikutnya.atur %}
+        <span class="status-kurang">{{ d.berikutnya.teks }}</span> · <a href="{{ url_for('profil.profil') }}#jam-belajar">Atur jam belajar</a>
+      {% elif d.status.kode == 'kurang' %}
+        <span class="status-kurang">{{ d.status.kata }}</span> · {{ d.berikutnya.teks }}
+      {% elif d.berikutnya.teks == 'Persiapan beres' %}
+        <span class="status-aman">Persiapan beres</span>
+      {% else %}
+        <span class="status-{{ d.status.kode }}">{{ d.status.kata }}</span> · {{ d.berikutnya.teks }}
+      {% endif %}
+    </p>
+    <button type="button" class="tombol-ikon dl-edit" data-deadline='{{ dict(d.form, id=d.id)|tojson }}' aria-label="Edit {{ d.judul }}">
+      <i class="ti ti-pencil" aria-hidden="true"></i>
+    </button>
+  </li>
 {% endmacro %}
 
 {% block content %}
@@ -67,7 +101,7 @@
   </div>
 </header>
 
-{# ---------------- Peringatan ---------------- #}
+{# ---------------- Peringatan (lebar penuh) ---------------- #}
 {% for p in peringatan[:3] %}
   <div class="spanduk" role="status">
     {{ ikon_cuaca('badai', 24) }}
@@ -76,61 +110,52 @@
   </div>
 {% endfor %}
 
-{# ---------------- Deadline aktif ---------------- #}
-<section aria-labelledby="judul-deadline">
-  <div class="kepala-kartu">
-    <h2 class="judul-kartu" id="judul-deadline">Deadline aktif</h2>
-    {% if kartu %}<span class="teks-pendukung hanya-laptop">Klik kartu untuk menyorot jadwalnya</span>{% endif %}
-  </div>
+<div class="tata-rencana">
+{# ---------------- Panel deadline (kiri di laptop, deretan kartu di layar sempit) ---------------- #}
+<aside class="panel-deadline" aria-labelledby="judul-deadline">
+  <h2 class="judul-panel" id="judul-deadline">Deadline <span class="teks-pendukung">({{ kartu|length }})</span></h2>
   {% if kartu %}
-    <ul class="deret-deadline">
-      {% for d in kartu %}
-        <li class="kartu-deadline dl-{{ d.warna }}">
-          <button type="button" class="kartu-sorot" data-sorot="{{ d.id }}" aria-pressed="false">
-            <span class="dl-atas"><i class="titik-dl" aria-hidden="true"></i>{{ d.jenis_nama }} · {{ d.h }}</span>
-            <strong>{{ d.judul }}</strong>
-            <span class="dl-waktu">{{ d.tenggat }}</span>
-            <span class="dl-progres">
-              <span class="dl-batang" role="progressbar" aria-valuenow="{{ d.progres }}" aria-valuemin="0" aria-valuemax="100" aria-label="Progres"><span style="width: {{ d.progres }}%"></span></span>
-              <span>{{ d.progres }}%</span>
-            </span>
-            <span class="dl-status"><span class="status-{{ d.status.kode }}">{{ d.status.kata }}</span></span>
-          </button>
-          <p class="dl-berikut">
-            {% if d.berikutnya.atur %}<a href="{{ url_for('profil.profil') }}#jam-belajar">{{ d.berikutnya.teks }}</a>
-            {% else %}{{ d.berikutnya.teks }}{% endif %}
-          </p>
-          <button type="button" class="tombol-ikon dl-edit" data-deadline='{{ dict(d.form, id=d.id)|tojson }}' aria-label="Edit {{ d.judul }}">
-            <i class="ti ti-pencil" aria-hidden="true"></i>
-          </button>
-        </li>
-      {% endfor %}
-    </ul>
+    <div class="isi-panel">
+    {% for g in kelompok %}
+      <h3 class="judul-kelompok kelompok-{{ g.kunci }}">{{ g.judul }}</h3>
+      <ul class="daftar-dl">
+        {% for d in g.isi %}{{ baris_dl(d) }}{% endfor %}
+      </ul>
+    {% endfor %}
+    </div>
   {% else %}
-    <div class="kartu kosong">
+    <div class="panel-kosong">
       <p><strong>Belum ada deadline.</strong></p>
-      <p class="teks-pendukung">Tambahkan tugas, kuis, atau ujian, lalu sesi persiapannya disusun otomatis.</p>
+      <p class="teks-pendukung">Tambahkan tugas, kuis, atau ujian; sesi persiapannya disusun otomatis.</p>
       <button type="button" class="tombol-utama" data-deadline-baru><i class="ti ti-plus ikon" aria-hidden="true"></i>Tambah deadline</button>
     </div>
   {% endif %}
-</section>
+  {% if selesai %}
+    <details class="terlipat panel-selesai">
+      <summary>Selesai ({{ selesai|length }}) <i class="ti ti-chevron-down ikon" aria-hidden="true"></i></summary>
+      <ul class="daftar-selesai">
+        {% for d in selesai %}
+          <li>
+            <span>{{ d.judul }} · {{ d.tenggat }}</span>
+            <button type="button" class="tombol-teks" data-deadline='{{ dict(d.form, id=d.id)|tojson }}'>Ubah</button>
+          </li>
+        {% endfor %}
+      </ul>
+    </details>
+  {% endif %}
+</aside>
 
 {# ---------------- Strip hari + grid ---------------- #}
-<section class="kartu papan" id="papan" aria-labelledby="judul-minggu" data-jam-awal="{{ minggu.label_jam[0].teks[:2]|int }}">
+{% set kolom = ['var(--lebar-label-jam)'] %}
+{% for h in minggu.hari %}{% set _ = kolom.append('var(--lebar-ringkas)' if h.ringkas else 'minmax(var(--lebar-hari), 1fr)') %}{% endfor %}
+<section class="kartu papan" id="papan" aria-labelledby="judul-minggu"
+         data-jam-awal="{{ minggu.label_jam[0].teks[:2]|int }}" data-tinggi-jam="{{ minggu.tinggi_jam }}"
+         style="--tinggi-jam: {{ minggu.tinggi_jam }}px">
   <div class="papan-kepala">
     <h2 class="judul-kartu" id="judul-minggu">{{ 'Minggu ini' if minggu_ini else label_minggu }}</h2>
-    <div class="papan-alat hanya-laptop">
-      <div class="legenda-papan" aria-hidden="true">
-        <span><i class="l-kuliah"></i>Kuliah</span>
-        <span><i class="l-agenda dl-0"></i>Agenda di kelas</span>
-        <span><i class="l-sesi dl-0"></i>Sesi persiapan</span>
-        <span><i class="l-tenggat"></i>Tenggat kumpul</span>
-        <span><i class="l-sekarang"></i>Sekarang</span>
-      </div>
-      <div class="segmen" role="group" aria-label="Tampilan">
-        <button type="button" data-tampilan="minggu" aria-pressed="true">Minggu</button>
-        <button type="button" data-tampilan="hari" aria-pressed="false">Hari</button>
-      </div>
+    <div class="segmen hanya-laptop" role="group" aria-label="Tampilan">
+      <button type="button" data-tampilan="minggu" aria-pressed="true">Minggu</button>
+      <button type="button" data-tampilan="hari" aria-pressed="false">Hari</button>
     </div>
   </div>
 
@@ -138,16 +163,16 @@
     <p class="teks-pendukung">Belum ada jadwal kuliah. <button type="button" class="tombol-teks" data-buka-dialog="dialog-impor">Impor jadwal</button> supaya prakiraan dan slot persiapan sesuai kuliahmu.</p>
   {% endif %}
 
-  <div class="gulung-papan">
+  <div class="gulung-papan" style="--kolom: {{ kolom|join(' ') }}">
     <div class="strip-hari">
       <span class="sela-jam" aria-hidden="true"></span>
       {% for h in minggu.hari %}
-        <button type="button" class="kepala-hari-cuaca cuaca-{{ h.cuaca_kunci }}" data-pilih-hari="{{ loop.index0 }}"
-                title="{{ h.nama_panjang }}: {{ h.cuaca_nama }}, {{ h.alasan_lengkap }}"
+        <button type="button" class="kepala-hari-cuaca cuaca-{{ h.cuaca_kunci }} {{ 'ringkas' if h.ringkas }} {{ 'hari-ini' if h.hari_ini }}"
+                data-pilih-hari="{{ loop.index0 }}" title="{{ h.nama_panjang }}: {{ h.cuaca_nama }}, {{ h.alasan_lengkap }}"
                 aria-pressed="{{ 'true' if loop.index0 == dipilih else 'false' }}">
-          <span class="kh-tanggal"><span>{{ h.nama_pendek }}<span class="hanya-laptop">, {{ h.tanggal_pendek }}</span></span>
+          <span class="kh-tanggal"><span>{{ h.nama_pendek }}<span class="hanya-laptop kh-tgl">, {{ h.tanggal_pendek }}</span></span>
             {% if h.hari_ini %}<em class="hanya-laptop">Hari ini</em>{% endif %}</span>
-          <span class="kh-cuaca">{{ ikon_cuaca(h.cuaca_kunci, 24) }}<b>{{ skor_teks(h.skor) }}</b><span class="hanya-laptop">{{ h.cuaca_nama }}</span></span>
+          <span class="kh-cuaca">{{ ikon_cuaca(h.cuaca_kunci, 24) }}<b>{{ skor_teks(h.skor) }}</b><span class="hanya-laptop kh-kata">{{ h.cuaca_nama }}</span></span>
           <span class="kh-alasan hanya-laptop">{{ h.alasan }}</span>
         </button>
       {% endfor %}
@@ -159,9 +184,10 @@
         {% for j in minggu.label_jam %}<span style="top: {{ j.top }}px">{{ j.teks }}</span>{% endfor %}
       </div>
       {% for h in minggu.hari %}
-        <div class="kolom-waktu {{ 'hari-ini' if h.hari_ini }} {{ 'dipilih' if loop.index0 == dipilih }}"
+        <div class="kolom-waktu {{ 'hari-ini' if h.hari_ini }} {{ 'ringkas' if h.ringkas }} {{ 'dipilih' if loop.index0 == dipilih }}"
              data-kolom="{{ loop.index0 }}" data-tanggal="{{ h.tanggal }}" style="height: {{ minggu.tinggi }}px"
-             role="group" aria-label="{{ h.nama_panjang }}">
+             role="group" aria-label="{{ h.nama_panjang }}{{ ', tidak ada kegiatan' if h.ringkas }}">
+          {% for y in minggu.garis_setengah %}<span class="garis-setengah" style="top: {{ y }}px" aria-hidden="true"></span>{% endfor %}
           {% for b in h.kegiatan %}{{ blok(b) }}{% endfor %}
           {% if h.hari_ini and minggu.garis_sekarang is not none %}
             <div class="garis-sekarang" style="top: {{ minggu.garis_sekarang }}px" aria-hidden="true"></div>
@@ -172,7 +198,7 @@
         <aside class="panel-hari {{ 'dipilih' if loop.index0 == dipilih }}" data-panel-hari="{{ loop.index0 }}">
           <span class="teks-pendukung">{{ h.nama_panjang }}</span>
           <span class="ph-skor cuaca-{{ h.cuaca_kunci }}"><b>{{ skor_teks(h.skor) }}</b> {{ h.cuaca_nama }}</span>
-          <span>{{ h.alasan }}</span>
+          <span>{{ h.alasan_lengkap }}</span>
           <div class="ph-angka">
             <div><b>{{ h.jam_kuliah_teks }}</b><span>jam kuliah</span></div>
             <div><b>{{ h.jam_persiapan_teks }}</b><span>jam persiapan</span></div>
@@ -182,6 +208,15 @@
         </aside>
       {% endfor %}
     </div>
+  </div>
+
+  <div class="legenda-papan hanya-laptop" aria-hidden="true">
+    <span><i class="l-kuliah"><i class="ti ti-school"></i></i>Kuliah</span>
+    <span><i class="l-agenda dl-0"><i class="ti ti-flag"></i></i>Agenda di kelas</span>
+    <span><i class="l-sesi dl-0"><i class="ti ti-pencil"></i></i>Sesi persiapan</span>
+    <span><i class="l-lewat"></i>Sudah lewat</span>
+    <span><i class="l-tenggat"></i>Tenggat kumpul</span>
+    <span><i class="l-sekarang"></i>Sekarang</span>
   </div>
 
   {# Daftar kegiatan hari terpilih (HP) #}
@@ -194,9 +229,10 @@
           <div class="baris-hp" {% if b.deadline_id is defined %}data-dl="{{ b.deadline_id }}"{% elif b.agenda %}data-dl="{{ b.agenda.id }}"{% endif %}>
             <span class="jam-hp">{{ b.mulai.strftime('%H.%M') }}</span>
             {% if b.tipe == 'kuliah' %}
-              <button type="button" class="isi-hp blok-kuliah {{ 'lewat' if b.lewat }} {{ 'blok-agenda dl-' ~ b.agenda.warna if b.agenda }}" data-jadwal-id="{{ b.id }}" data-jadwal='{{ b.form|tojson }}'>
+              <button type="button" class="isi-hp blok-kuliah {{ 'lewat' if b.lewat }} {{ 'blok-agenda dl-' ~ b.agenda.warna if b.agenda }}" data-jadwal-id="{{ b.id }}"
+                      data-jadwal='{{ dict(b.form, detail=b.detail)|tojson }}' aria-label="{{ b.aria }}">
                 {% if b.agenda %}<span class="blok-bendera"><i class="ti ti-flag" aria-hidden="true"></i>{{ b.agenda.kata }}</span>{% endif %}
-                <strong>{{ b.label }}</strong><span class="blok-sub">{{ b.sub }}</span>
+                <strong><i class="ti ti-school ikon-blok" aria-hidden="true"></i>{{ b.label }}</strong><span class="blok-sub">{{ b.sub }}</span>
               </button>
             {% elif b.tipe == 'sesi' %}
               <div class="isi-hp sesi-hp dl-{{ b.warna }} {{ 'selesai' if b.selesai }}">
@@ -220,21 +256,7 @@
     {% endfor %}
   </div>
 </section>
-
-{# ---------------- Selesai ---------------- #}
-{% if selesai %}
-  <details class="kartu terlipat">
-    <summary>Selesai ({{ selesai|length }}) <i class="ti ti-chevron-down ikon" aria-hidden="true"></i></summary>
-    <ul class="daftar-selesai">
-      {% for d in selesai %}
-        <li>
-          <span>{{ d.judul }} · {{ d.tenggat }}</span>
-          <button type="button" class="tombol-teks" data-deadline='{{ dict(d.form, id=d.id)|tojson }}'>Ubah</button>
-        </li>
-      {% endfor %}
-    </ul>
-  </details>
-{% endif %}
+</div>{# /tata-rencana #}
 
 </div>{# /isi-rencana #}
 
@@ -280,9 +302,16 @@
   <div class="lembar-pegangan" aria-hidden="true"></div>
   <div class="lembar-isi">
     <div class="lembar-kepala">
-      <h2 class="judul-kartu" id="judul-edit-jadwal">Edit jadwal kuliah</h2>
+      <h2 class="judul-kartu" id="judul-edit-jadwal">Detail kuliah</h2>
       <button type="button" class="tombol-ikon" data-tutup-dialog aria-label="Tutup"><i class="ti ti-x ikon" aria-hidden="true"></i></button>
     </div>
+    <dl class="ringkas-jadwal" id="ringkas-jadwal" hidden>
+      <dt class="sembunyi-visual">Mata kuliah</dt><dd class="rj-nama" data-rj="nama"></dd>
+      <dt><i class="ti ti-clock" aria-hidden="true"></i><span class="sembunyi-visual">Waktu</span></dt><dd data-rj="waktu"></dd>
+      <dt><i class="ti ti-map-pin" aria-hidden="true"></i><span class="sembunyi-visual">Ruang</span></dt><dd data-rj="ruang"></dd>
+      <dt class="rj-agenda"><i class="ti ti-flag" aria-hidden="true"></i><span class="sembunyi-visual">Agenda</span></dt><dd class="rj-agenda" data-rj="agenda"></dd>
+    </dl>
+    <h3 class="judul-kecil">Edit jadwal</h3>
     <form method="post" id="form-jadwal" action="{{ url_for('rencana.jadwal_edit', id=dialog.id) if gagal_jadwal else '' }}">
       <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
       {% with form = dialog.form if gagal_jadwal else {} %}{% include "_jadwal_fields.html" %}{% endwith %}

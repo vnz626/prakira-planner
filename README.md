@@ -251,6 +251,7 @@ python seed.py
 | `flask bandingkan-penjadwal` | Mencetak perbandingan greedy dan CP-SAT |
 | `flask sebaran-cuaca` | Mencetak sebaran kategori cuaca 28 hari ke depan |
 | `flask hitung-sentimen` | Menghitung ulang skor sentimen semua cerita |
+| `flask rapikan-jadwal` | Merapikan nama matkul berhuruf kapital dan spasi ruang; tampil pratinjau dulu, lalu minta konfirmasi |
 
 ### Pengujian
 

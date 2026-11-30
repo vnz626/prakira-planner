@@ -4,15 +4,32 @@
 (function () {
   "use strict";
 
-  const TINGGI_JAM = 48; // sama dengan services/rencana.py
+  const tinggiJam = () => Number(document.getElementById("papan").dataset.tinggiJam); // services/rencana.py
   const isi = () => document.getElementById("isi-rencana");
-  const keadaan = { hari: Number(isi().dataset.dipilih), tampilan: "minggu", sorot: null };
+  const keadaan = { hari: Number(isi().dataset.dipilih), tampilan: "minggu", sorot: null, dibuka: new Set() };
 
   const angka = (x) => String(Math.round(x * 10) / 10).replace(".", ",");
   const urlId = (templat, id) => templat.replace(/\/0(?=\/|$)/, "/" + id);
 
   // ---------- Keadaan tampilan (dipasang lagi setelah isi dimuat ulang) ----------
+  // Kolom hari tanpa kegiatan tampil ringkas; diklik untuk dibuka ke lebar normal
+  function aturKolom() {
+    const gulung = document.querySelector(".gulung-papan");
+    if (!gulung) return;
+    const kolom = ["var(--lebar-label-jam)"];
+    document.querySelectorAll(".kolom-waktu").forEach((k) => {
+      const i = Number(k.dataset.kolom);
+      const ringkas = k.classList.contains("ringkas") && !keadaan.dibuka.has(i);
+      k.classList.toggle("dibuka", keadaan.dibuka.has(i));
+      const kepala = document.querySelector(`[data-pilih-hari="${i}"]`);
+      if (kepala) kepala.classList.toggle("dibuka", keadaan.dibuka.has(i));
+      kolom.push(ringkas ? "var(--lebar-ringkas)" : "minmax(var(--lebar-hari), 1fr)");
+    });
+    gulung.style.setProperty("--kolom", kolom.join(" "));
+  }
+
   function terapkan() {
+    aturKolom();
     document.querySelectorAll("[data-pilih-hari]").forEach((t) =>
       t.setAttribute("aria-pressed", String(Number(t.dataset.pilihHari) === keadaan.hari)));
     [["[data-kolom]", "kolom"], ["[data-panel-hari]", "panelHari"], ["[data-agenda-hari]", "agendaHari"]]
@@ -119,7 +136,7 @@
     if (!geser.aktif && Math.hypot(dx, dy) < 6) return;
     geser.aktif = true;
     geser.el.classList.add("digeser");
-    geser.el.style.transform = `translate(${dx}px, ${dy}px)`;
+    geser.el.style.transform = `translate(${dx}px, ${dy}px) scale(1.02)`;
   });
 
   function akhiriGeser(e, batal) {
@@ -137,7 +154,7 @@
     if (!kolom) return;
     const atas = e.clientY - kolom.getBoundingClientRect().top - selisihY;
     const jamAwal = Number(document.getElementById("papan").dataset.jamAwal);
-    let menit = jamAwal * 60 + Math.round((atas / TINGGI_JAM) * 2) * 30; // kelipatan 30 menit
+    let menit = jamAwal * 60 + Math.round((atas / tinggiJam()) * 2) * 30; // kelipatan 30 menit
     menit = Math.min(Math.max(menit, 0), 23 * 60 + 30);
     const jam = String(Math.floor(menit / 60)).padStart(2, "0") + ":" + String(menit % 60).padStart(2, "0");
     const data = JSON.parse(el.dataset.sesi);
@@ -293,6 +310,13 @@
   // ---------- Dialog edit jadwal ----------
   const dialogJadwal = document.getElementById("dialog-jadwal");
   function bukaJadwal(id, data) {
+    const ringkas = document.getElementById("ringkas-jadwal");
+    const detail = data.detail || null;
+    ringkas.hidden = !detail;
+    if (detail) {
+      ringkas.querySelectorAll("[data-rj]").forEach((dd) => { dd.textContent = detail[dd.dataset.rj] || "–"; });
+      ringkas.querySelectorAll(".rj-agenda").forEach((el) => { el.hidden = !detail.agenda; });
+    }
     const form = document.getElementById("form-jadwal");
     Object.entries(data).forEach(([nama, nilai]) => {
       if (form.elements[nama]) form.elements[nama].value = nilai;
@@ -307,7 +331,14 @@
     if (abaikanKlik) { e.preventDefault(); return; }
     const t = (pilih) => e.target.closest(pilih);
     let el;
-    if ((el = t("[data-pilih-hari]"))) { keadaan.hari = Number(el.dataset.pilihHari); terapkan(); }
+    if ((el = t("[data-pilih-hari]"))) {
+      keadaan.hari = Number(el.dataset.pilihHari);
+      if (el.classList.contains("ringkas")) keadaan.dibuka.add(keadaan.hari);
+      terapkan();
+    } else if ((el = t(".kolom-waktu.ringkas:not(.dibuka)"))) {
+      keadaan.dibuka.add(Number(el.dataset.kolom));
+      terapkan();
+    }
     else if ((el = t("[data-tampilan]"))) { keadaan.tampilan = el.dataset.tampilan; terapkan(); }
     else if ((el = t("[data-sorot]"))) {
       keadaan.sorot = keadaan.sorot === el.dataset.sorot ? null : el.dataset.sorot;
