@@ -1,4 +1,4 @@
-"""Klien LLM SKSehat dan prompt ekstraksi.
+"""Klien LLM Prakira dan prompt ekstraksi.
 
 Urutan penyedia:
 1. Groq API (default openai/gpt-oss-20b), format OpenAI-compatible, butuh GROQ_API_KEY.
@@ -142,49 +142,20 @@ KATEGORI_PEMICU = [
 ]
 
 # Prompt dibuat ringkas: paket gratis Groq dibatasi token per menit,
-# jadi makin pendek prompt, makin banyak pesan yang bisa diproses.
-PROMPT_EKSTRAKSI = """Ubah pesan mahasiswa (bahasa Indonesia santai) menjadi JSON persis:
-{"jenis":"catat","tidur":null,"air":null,"olahraga":null,"stres":null,"pemicu":[],"topik":null,"balasan":null}
+# jadi makin pendek prompt, makin banyak cerita yang bisa diproses.
+PROMPT_EKSTRAKSI = """Ubah cerita check-in mahasiswa (bahasa Indonesia santai) menjadi JSON persis:
+{"tidur":null,"olahraga":null,"stres":null,"pemicu":[],"balasan":null}
 
-"Bot sebelumnya" = pesan terakhir SKSehat. Jawaban singkat adalah jawaban atas pertanyaan bot itu
-(bot menanyakan stres lalu mahasiswa menulis "8" -> stres 8).
-jenis: catat = melaporkan kebiasaan/cerita/keadaannya hari ini; tanya = bertanya tentang datanya sendiri
-atau minta penjelasan; saran = minta saran/tips; ngobrol = sapaan atau lainnya.
 Angka diisi hanya jika disebut (jangan menebak):
 - tidur = lama tidur semalam (jam). Jika disebut jam tidur dan jam bangun, hitung selisihnya
   (tidur jam 1 bangun jam 6 = 5; tidur jam 5 pagi bangun jam 8 = 3).
-- air = gelas di pesan ini (1 liter = 4 gelas); olahraga = menit (1 jam = 60);
-- stres = angka yang ditulis, apa adanya walau di luar 1-10.
-Untuk pengandaian ("kalau tidur 8 jam stresku berapa?") isi angka pengandaiannya.
+- olahraga = menit (1 jam = 60); stres = angka yang ditulis, apa adanya walau di luar 1-10.
 pemicu = penyebab beban yang disebut jelas, hanya dari: tugas, ujian, dosen, organisasi, keuangan, keluarga,
 hubungan, kesehatan, lainnya (laporan/praktikum = tugas; UTS/UAS/kuis = ujian; rapat/himpunan/UKM = organisasi;
 uang/kos = keuangan; pacar/teman = hubungan; sakit/kurang enak badan/pusing = kesehatan; masalah tanpa detail = lainnya).
-topik (hanya tanya): ringkasan = minggu ini/rata-rata; hari_ini; prediksi = pengandaian;
-prakiraan = hari berat ke depan/besok/minggu depan; lanjutan = minta penjelasan jawaban bot sebelumnya
-("maksudnya?", "jelasin"); lainnya.
-balasan (untuk catat dan ngobrol): 1 kalimat hangat yang menanggapi isi pesan secara spesifik,
-tanpa angka, tanpa menilai cukup/kurang, tanpa pertanyaan, tanpa diagnosis medis.
-Untuk tanya/saran null.
+balasan = 1 kalimat hangat yang menanggapi isi cerita secara spesifik, tanpa angka, tanpa menilai cukup/kurang,
+tanpa pertanyaan, tanpa diagnosis medis.
 
 Contoh: "semalem begadang ngerjain laporan, cuma tidur 4 jam"
-{"jenis":"catat","tidur":4,"air":null,"olahraga":null,"stres":null,"pemicu":["tugas"],"topik":null,"balasan":"Begadang demi laporan itu melelahkan banget, semoga malam ini bisa tidur lebih awal."}
-Contoh: "kalau tidur 8 jam stresku berapa?"
-{"jenis":"tanya","tidur":8,"air":null,"olahraga":null,"stres":null,"pemicu":[],"topik":"prediksi","balasan":null}
-Contoh: "kapan aku paling stres minggu depan?"
-{"jenis":"tanya","tidur":null,"air":null,"olahraga":null,"stres":null,"pemicu":[],"topik":"prakiraan","balasan":null}
+{"tidur":4,"olahraga":null,"stres":null,"pemicu":["tugas"],"balasan":"Begadang demi laporan itu melelahkan banget, semoga malam ini bisa tidur lebih awal."}
 Balas hanya JSON."""
-
-PROMPT_WRAPPED = """Kamu SKSehat. Tulis rekap mingguan ala "Wrapped" untuk seorang mahasiswa dari daftar fakta.
-Aturan: 3-4 kalimat mengalir, bahasa Indonesia santai, hangat, dan memberi semangat; tanpa emoji.
-Pilih 3-4 fakta paling menarik; angka ditulis persis seperti di fakta, jangan menambah angka atau sebab baru.
-Jika ada hari berat, akui dengan lembut lalu soroti hal baiknya. Tanpa sapaan nama, tanpa diagnosis medis,
-tanpa markdown, tanpa kata bahasa Inggris.
-Contoh gaya: "Minggu ini kamu tidur 41 jam. Hari paling tenangmu Sabtu, dan kamu berhasil melewati
-hari berat di Kamis. Pemicu terbesarmu masih tugas, tapi stresmu turun 0,6 dari minggu lalu."""
-
-PROMPT_JAWAB = """Kamu SKSehat, teman dan asisten kesehatan mahasiswa. Jawab pesan mahasiswa HANYA dari data JSON sistem.
-Aturan: bahasa Indonesia santai, hangat, dan mudah dimengerti (1-3 kalimat), seperti teman yang menjelaskan.
-Tanpa sapaan pembuka, tanpa kata bahasa Inggris, tanpa menyebut nama kunci data atau istilah teknis.
-Pakai angka persis seperti di data (jangan dibulatkan, dihitung ulang, atau ditambah); desimal pakai koma.
-Kata "rata" di data berarti rata-rata harian. Jika ada perubahan, sebutkan arahnya (naik/turun).
-Jika fitur belum tersedia atau data belum cukup, sampaikan dengan ramah. Tanpa diagnosis medis, tanpa markdown."""

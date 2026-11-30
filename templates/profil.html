@@ -33,19 +33,20 @@
   </div>
 </form>
 
-{# ---------------- Telegram ---------------- #}
+{# ---------------- Telegram (hanya tampil jika bot dikonfigurasi) ---------------- #}
+{% if config.BOT_TOKEN %}
 <section class="kartu" aria-labelledby="judul-telegram">
   <div class="kepala-kartu">
     <h2 class="judul-kartu" id="judul-telegram"><i class="ti ti-brand-telegram" aria-hidden="true"></i> Telegram</h2>
     {% if profil.telegram_chat_id %}<span class="teks-pendukung">Tersambung</span>{% endif %}
   </div>
   {% if profil.telegram_chat_id %}
-    <p>Bot SKSehat tersambung ke chat ID <code>{{ profil.telegram_chat_id }}</code>.</p>
+    <p>Bot Prakira tersambung ke chat ID <code>{{ profil.telegram_chat_id }}</code>.</p>
     <form method="post" action="{{ url_for('profil.putuskan_telegram') }}" data-konfirmasi="Putuskan tautan Telegram?">
       <button type="submit" class="tombol-teks tombol-bahaya"><i class="ti ti-unlink ikon" aria-hidden="true"></i>Putuskan tautan</button>
     </form>
   {% elif profil.kode_tautan %}
-    <p>Kirim pesan ini ke bot SKSehat di Telegram:</p>
+    <p>Kirim pesan ini ke bot Prakira di Telegram:</p>
     <div class="kode-tautan">
       <code id="perintah-tautan">/start {{ profil.kode_tautan }}</code>
       <button type="button" class="tombol-ikon" data-salin="perintah-tautan" aria-label="Salin perintah">
@@ -62,6 +63,7 @@
     </form>
   {% endif %}
 </section>
+{% endif %}
 
 {# ---------------- Tampilan ---------------- #}
 <section class="kartu" aria-labelledby="judul-tampilan">

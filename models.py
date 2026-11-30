@@ -1,4 +1,4 @@
-"""Model database SKSehat (SQLite lewat Flask-SQLAlchemy).
+"""Model database Prakira (SQLite lewat Flask-SQLAlchemy).
 
 Versi ini untuk satu pengguna: tabel `profil` hanya berisi satu baris (id = 1).
 Tabel lain tetap menyimpan `user_id` yang menunjuk ke `profil.id`,
@@ -52,7 +52,6 @@ class CatatanHarian(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("profil.id"), nullable=False, index=True)
     tanggal = db.Column(db.Date, nullable=False)
     tidur = db.Column(db.Float)  # jam, boleh kosong
-    air = db.Column(db.Integer, nullable=False, default=0)  # gelas, akumulatif
     olahraga = db.Column(db.Integer, nullable=False, default=0)  # menit, akumulatif
     stres = db.Column(db.Integer)  # skala 1-10, boleh kosong
     cerita = db.Column(db.Text)  # gabungan cerita hari itu
@@ -109,20 +108,3 @@ class JadwalKuliah(db.Model):
 
     def __repr__(self):
         return f"<JadwalKuliah {self.matkul} hari={self.hari}>"
-
-
-class Wrapped(db.Model):
-    __tablename__ = "wrapped"
-    # Satu rekap per minggu, supaya Wrapped minggu lalu tidak berubah
-    __table_args__ = (
-        db.UniqueConstraint("user_id", "minggu_mulai", name="uq_wrapped_user_minggu"),
-    )
-
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("profil.id"), nullable=False, index=True)
-    minggu_mulai = db.Column(db.Date, nullable=False)  # Senin awal minggu
-    statistik = db.Column(db.Text)  # JSON statistik minggu itu
-    narasi = db.Column(db.Text)  # teks hasil LLM
-
-    def __repr__(self):
-        return f"<Wrapped {self.minggu_mulai}>"

@@ -66,7 +66,7 @@ def tautkan_telegram():
     data = ambil_profil()
     data.kode_tautan = f"{secrets.randbelow(10**6):06d}"
     db.session.commit()
-    flash("Kode tautan dibuat. Kirim /start <kode> ke bot SKSehat.", "sukses")
+    flash("Kode tautan dibuat. Kirim /start <kode> ke bot Prakira.", "sukses")
     return redirect(url_for("profil.profil"))
 
 

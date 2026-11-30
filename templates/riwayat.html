@@ -17,7 +17,7 @@
   {% set ns = namespace(bulan=None) %}
   <section class="kartu daftar-catatan" aria-label="Catatan harian">
     <div class="baris-catatan kepala-catatan" aria-hidden="true">
-      <span>Tanggal</span><span>Tidur</span><span>Air</span><span>Olahraga</span><span>Stres</span><span></span>
+      <span>Tanggal</span><span>Tidur</span><span>Olahraga</span><span>Stres</span><span></span>
     </div>
     {% for c in daftar %}
       {% set kunci_bulan = c.tanggal.strftime('%Y-%m') %}
@@ -28,7 +28,6 @@
       <div class="baris-catatan">
         <span class="tanggal-catatan"><strong>{{ c.tanggal.day }}</strong> {{ HARI[c.tanggal.weekday()] }}</span>
         <span class="nilai-catatan"><i class="ti ti-moon-stars" aria-hidden="true"></i><span class="sembunyi-visual">Tidur </span>{{ angka(c.tidur) }}<small> jam</small></span>
-        <span class="nilai-catatan"><i class="ti ti-droplet" aria-hidden="true"></i><span class="sembunyi-visual">Air </span>{{ c.air }}<small> gelas</small></span>
         <span class="nilai-catatan"><i class="ti ti-run" aria-hidden="true"></i><span class="sembunyi-visual">Olahraga </span>{{ c.olahraga }}<small> menit</small></span>
         <span class="nilai-catatan nilai-stres {{ status_stres(c.stres) }}"><i class="ti ti-gauge" aria-hidden="true"></i><span class="sembunyi-visual">Stres </span>{{ angka(c.stres) }}<small>/10</small></span>
         <span class="aksi-ikon">
@@ -50,7 +49,7 @@
     <div class="kosong">
       <span class="kosong-ikon" aria-hidden="true"><i class="ti ti-notebook"></i></span>
       <p><strong>Belum ada catatan.</strong></p>
-      <p class="teks-pendukung">Ceritain harimu di Chat, atau tambah catatan manual.</p>
+      <p class="teks-pendukung">Check-in dari Beranda, atau tambah catatan manual.</p>
     </div>
   </section>
 {% endif %}

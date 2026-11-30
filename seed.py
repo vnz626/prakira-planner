@@ -1,4 +1,4 @@
-"""Seeder data dummy SKSehat.
+"""Seeder data dummy Prakira.
 
 Membuat:
 - jadwal kuliah contoh (Senin-Jumat, 2 hari kuliah pagi),
@@ -9,10 +9,10 @@ Stres dibuat mengikuti pola dari dokumen rancangan:
     stres = 9 - 0,7*tidur - 0,02*olahraga + 0,2*jam_kuliah
             + 1*kuliah_pagi + 0,8*beban_deadline + noise
 ditambah penalti kuadrat untuk tidur > 8 jam dan olahraga > 40 menit,
-supaya Sweet Spot punya titik optimum yang diketahui (lihat OPTIMUM_*).
+supaya Sweet Spot tidur punya titik optimum yang diketahui (lihat OPTIMUM_*).
 
 Jalankan:  python seed.py
-PERHATIAN: semua catatan, jadwal, deadline, chat, dan wrapped milik
+PERHATIAN: semua catatan, jadwal, deadline, dan riwayat check-in milik
 profil id=1 akan dihapus lalu diisi ulang. Profil tetap dipertahankan.
 """
 
@@ -27,7 +27,6 @@ from models import (
     Deadline,
     JadwalKuliah,
     Profil,
-    Wrapped,
     db,
 )
 from services.sentimen import skor_sentimen
@@ -167,8 +166,6 @@ def buat_catatan(tanggal, daftar_deadline):
     else:
         olahraga = 0
 
-    air = int(batasi(round(random.gauss(6.5, 2)), 1, 14))
-
     # Stres sesuai rumus dokumen + penalti kuadrat untuk titik optimum
     stres = (
         9
@@ -205,7 +202,6 @@ def buat_catatan(tanggal, daftar_deadline):
         user_id=DEFAULT_USER_ID,
         tanggal=tanggal,
         tidur=tidur,
-        air=air,
         olahraga=olahraga,
         stres=stres,
         cerita=cerita,
@@ -217,7 +213,7 @@ def buat_catatan(tanggal, daftar_deadline):
 
 def kosongkan_data():
     """Hapus data lama milik profil default (profil sendiri tidak dihapus)."""
-    for model in (ChatHistory, Wrapped, CatatanHarian, Deadline, JadwalKuliah):
+    for model in (ChatHistory, CatatanHarian, Deadline, JadwalKuliah):
         model.query.filter_by(user_id=DEFAULT_USER_ID).delete()
     db.session.commit()
 
