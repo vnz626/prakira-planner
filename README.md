@@ -1,16 +1,23 @@
 <div align="center">
 
-# <span style="color:#378ADD">Pra</span>kira
+# Prakira
 
 **Lihat hari beratmu sebelum datang, lalu cicil dari sekarang.**
 
-Web app Flask untuk mahasiswa yang membaca jadwal kuliah dan deadline,
-menampilkan beban 7 hari ke depan layaknya prakiraan cuaca, lalu menyusun sesi persiapan.
+Sistem penjadwalan belajar adaptif untuk mahasiswa: memprakirakan beban akademik 7 hari ke depan,
+lalu menyusun sesi persiapan supaya tugas dan ujian tidak menumpuk.
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-3.x-000000?logo=flask&logoColor=white)
-![scikit-learn](https://img.shields.io/badge/scikit--learn-ML-F7931E?logo=scikitlearn&logoColor=white)
+![OR-Tools](https://img.shields.io/badge/OR--Tools-CP--SAT-4285F4?logo=google&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-regresi-F7931E?logo=scikitlearn&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-database-003B57?logo=sqlite&logoColor=white)
+
+[Fitur](#fitur) · [Tampilan](#tampilan) · [Cara kerja](#cara-kerja) · [Memulai](#memulai) · [API](#referensi-api) · [Batasan](#batasan)
+
+<br>
+
+<img src="docs/screenshots/rencana.png" alt="Halaman Rencana: kartu deadline, prakiraan per hari, dan grid jadwal berisi kuliah serta sesi persiapan" width="900">
 
 </div>
 
@@ -18,200 +25,296 @@ menampilkan beban 7 hari ke depan layaknya prakiraan cuaca, lalu menyusun sesi p
 
 ## Tentang
 
-Kuliah pagi, praktikum, presentasi, dan tenggat laporan sering menumpuk di minggu yang sama. Biasanya beratnya baru terasa saat hari itu tiba, padahal tanda-tandanya sudah terlihat di jadwal sejak jauh hari.
+Kuliah pagi, praktikum, presentasi, dan tenggat laporan sering menumpuk di minggu yang sama. Beratnya biasanya baru terasa saat hari itu tiba, padahal tandanya sudah ada di jadwal sejak jauh hari.
 
-**Prakira** melihat ke depan. Dari jadwal kuliah dan daftar deadline, Prakira menghitung beban setiap hari, menampilkannya sebagai cuaca, dan menjelaskan penyebabnya, supaya pekerjaan bisa dicicil sebelum hari berat datang. Check-in harian (tidur, stres, dan cerita singkat) melengkapi gambaran itu dengan pola pribadi.
+Prakira bekerja dalam tiga lapisan:
 
-## Fitur Utama
+| Lapisan | Yang dilakukan |
+| --- | --- |
+| **Melihat** | Menghitung beban tiap hari dari jadwal dan deadline, lalu menampilkannya seperti prakiraan cuaca |
+| **Mencicil** | Memecah setiap deadline menjadi sesi persiapan dan menaruhnya di hari yang lebih ringan |
+| **Menyesuaikan** | Mempelajari pola tidur dan stres dari check-in, lalu mengurangi kapasitas di hari yang diprediksi berat |
 
-### ⛅ Prakiraan beban 7 hari
-Skor beban harian dihitung **berbasis aturan**, sehingga prakiraan langsung muncul begitu jadwal dan deadline diisi, tanpa perlu data historis:
+Prakiraan dan rencana langsung muncul begitu jadwal dan deadline diisi. Data riwayat hanya dibutuhkan untuk lapisan ketiga.
 
-```
+## Fitur
+
+### Prakiraan beban 7 hari
+
+Skor beban dihitung berbasis aturan, sehingga setiap angka bisa ditelusuri asalnya:
+
+```text
 skor = jam_kuliah + jam_persiapan + 1,0 × kuliah_pagi + 1,0 × agenda_kelas + 0,5 × tekanan_deadline
        (dibatasi 0–10)
 ```
 
 | Skor | Cuaca |
+| :---: | --- |
+| 0 sampai 4 | Tenang |
+| di atas 4 sampai 6 | Berawan |
+| di atas 6 sampai 8 | Hujan |
+| di atas 8 | Badai |
+
+Setiap hari dilengkapi penyebab bebannya. Hari **Badai** dalam tiga hari ke depan memunculkan peringatan.
+
+### Rencana persiapan otomatis
+
+- Penyusunan memakai **Constraint Programming (Google OR-Tools CP-SAT)**, dengan metode *greedy* sebagai cadangan dan pembanding.
+- Agenda di kelas (presentasi, kuis, ujian) dipilih per pertemuan mata kuliah dan persiapannya selesai paling lambat H-1. Tugas yang dikumpulkan selesai paling lambat 1 jam sebelum tenggat.
+- Saran jam persiapan berasal dari patokan jenis dan bobot, lalu dikoreksi dari waktu yang benar-benar dipakai.
+- Sesi bisa digeser (*drag and drop*), dikunci, dan dicentang selesai. Rencana disusun ulang saat data berubah.
+- Setiap deadline diberi status **Aman**, **Mepet**, atau **Kurang waktu**.
+
+<details>
+<summary><b>Aturan penjadwalan lengkap</b></summary>
+
+<br>
+
+| Aturan | Ketentuan |
 | --- | --- |
-| ≤ 4 | ☀️ Tenang |
-| ≤ 6 | ⛅ Berawan |
-| ≤ 8 | 🌧️ Hujan |
-| > 8 | ⛈️ Badai |
+| Ukuran sesi | 60–120 menit; 30 menit hanya untuk sisa terakhir |
+| Kapasitas harian | `maks_jam_belajar − 0,5 × jam_kuliah`, minimal 0,5 jam |
+| Hari diprediksi berat | Stres prediksi 7 atau lebih: kapasitas dikurangi 30% |
+| Slot waktu | Di dalam jendela jam belajar, tidak menabrak kuliah (jeda 30 menit) atau sesi lain |
+| Hari libur | Hanya diisi kalau tidak ada cara lain |
+| Sesi tetap | Sesi yang dikunci atau sudah selesai tidak pernah dipindah |
+| Sesi terlewat | Waktunya dikembalikan ke sisa kerja lalu dijadwalkan ulang |
+| Status Mepet | Tenggat tinggal 2 hari atau kurang, atau ada sesi di hari terakhir atau hari libur |
 
-Setiap hari dilengkapi alasan singkat dari dua komponen terbesar, misalnya *"kuliah 7 jam + H-1 UTS Basis Data"*. Hari ⛈️ dalam tiga hari ke depan memunculkan peringatan di Beranda.
+Fungsi tujuan CP-SAT memprioritaskan semua pekerjaan masuk, kemudian meratakan beban puncak, menghindari hari Badai, menjauhkan sesi dari tenggat, dan menghindari hari yang diprediksi berstres tinggi. Rincian bobotnya ada di [`services/cpsat.py`](services/cpsat.py).
 
-### 🗓️ Rencana persiapan
-Setiap deadline dipecah menjadi sesi 60–120 menit dan ditaruh otomatis dengan **Constraint Programming (Google OR-Tools CP-SAT)**: semua kerja harus masuk, beban puncak diratakan, hari Badai dan hari yang menempel tenggat dihindari. Metode *greedy* menjadi cadangan dan pembanding (`flask bandingkan-penjadwal`).
+</details>
 
-Aturan yang berlaku:
+### Check-in hibrida
 
-- Agenda **di kelas** (presentasi, kuis, ujian) dipilih per pertemuan mata kuliah; persiapannya selesai paling lambat H-1. Tugas **dikumpulkan** selesai paling lambat 1 jam sebelum tenggat.
-- Kapasitas harian = maksimal jam belajar − 0,5 × jam kuliah (minimal 0,5 jam). Sesi tidak menabrak kuliah (jeda 30 menit), tetap di jendela jam belajar, dan tidak mengisi hari libur kecuali terpaksa.
-- Status deadline: **Aman**, **Mepet** (H-2 atau kurang, atau sesi menempel di hari terakhir/hari libur), **Kurang waktu**.
-- Estimasi jam: patokan jenis × bobot, bisa disesuaikan, lalu dikoreksi dari waktu nyata (butuh minimal 2 deadline selesai sejenis).
-- Sesi bisa digeser (drag & drop atau menu *Pindahkan ke…*), dikunci, dan dicentang selesai. Rencana disusun ulang saat data berubah dan sekali sehari untuk sesi yang terlewat.
-- Kuliah yang sudah lewat ditandai arsir zebra.
+Geser jam tidur, pilih tingkat stres, atau cukup bercerita:
 
-### ✍️ Check-in hibrida
-Geser jam tidur, pilih stres 1–10, dan/atau bercerita, misalnya *"udah ngerjain laporan basdat 2 jam"*. LLM mengekstrak tidur, stres, pemicu, dan progres deadline; backend memvalidasinya. Nama tugas dicocokkan ke deadline aktif (termasuk singkatan seperti *basdat*); kalau tidak yakin, aplikasi bertanya dulu. Saat LLM tidak tersedia, cadangan regex tetap berjalan.
+> *"udah ngerjain laporan basdat 2 jam, agak capek"*
 
-### 📅 Impor jadwal kuliah
-Jadwal disimpan dengan **nama** (misalnya per semester). Saat impor, pilih jadwal baru, tambah ke jadwal lama, atau ganti isinya; di Rencana, pilih jadwal yang dipakai, ganti namanya, pisahkan mata kuliah yang tercampur, atau hapus.
+LLM mengubah cerita menjadi data terstruktur (tidur, stres, pemicu, dan progres), lalu backend memvalidasinya. Nama tugas dicocokkan ke deadline aktif, termasuk singkatan seperti *basdat* atau *jarkom*. Kalau tidak yakin, aplikasi bertanya dulu. Saat LLM tidak tersedia, cadangan berbasis regex tetap berjalan.
 
-Dari foto atau PDF KRS, teks KRS yang ditempel, file `.ics`, CSV/Excel, atau input manual. Hasil baca foto dan teks tampil sebagai tabel yang bisa diedit; baris meragukan ditandai kuning. File diproses di memori (maksimal 10 MB) dan tidak disimpan. Foto dan teks dikirim ke Groq untuk dibaca.
+### Impor jadwal kuliah
 
-### 🔍 Insight personal
-- **Tren, riwayat check-in, dan kebiasaan persiapan:** grafik tidur dan stres, hasil analisis cerita per hari, persentase sesi selesai, perkiraan vs waktu nyata.
-- **Model stres personal:** regresi linear dari check-in (aktif setelah 10 hari, evaluasi 80:20 dengan R² dan MAE). Dipakai untuk menurunkan kapasitas 30% dan memberi penalti pada hari yang diprediksi berat. Koefisien disimpan dan dilatih ulang hanya saat data berubah.
-- **Pemicu stres:** kategori pemicu akademik dari cerita check-in beserta porsi dan rata-rata stresnya.
-- **Sweet Spot tidur:** regresi kuadrat untuk menemukan lama tidur dengan stres terendah bagi masing-masing pengguna.
+- **Sumber:** foto atau PDF KRS, teks KRS yang ditempel, file `.ics`, CSV/Excel, atau input manual.
+- **Pratinjau:** hasil baca foto dan teks tampil sebagai tabel yang bisa diedit. Baris yang meragukan ditandai kuning.
+- **Banyak jadwal:** setiap jadwal diberi nama, misalnya per semester. Jadwal bisa dipilih, diganti nama, dipisah, diganti isinya, atau dihapus.
 
-## Cara Kerja
+### Insight personal
 
+Tren tidur dan stres, kebiasaan menyelesaikan sesi persiapan, perbandingan perkiraan dengan waktu nyata, pemicu stres, *sweet spot* tidur, dan riwayat check-in beserta hasil analisis ceritanya.
+
+## Tampilan
+
+Antarmuka mendukung mode terang dan gelap, serta menyesuaikan layar laptop dan ponsel. Semua gambar memakai data contoh dari `seed.py`.
+
+| Beranda | Insight |
+| :---: | :---: |
+| <img src="docs/screenshots/beranda.png" alt="Beranda: check-in, prakiraan 7 hari, dan kegiatan hari ini" width="440"> | <img src="docs/screenshots/insight.png" alt="Insight: tren, kebiasaan persiapan, pola stres, dan pemicu" width="440"> |
+
+## Cara kerja
+
+```mermaid
+flowchart LR
+    U([Browser]) --> F["Flask<br/>halaman dan API JSON"]
+    F --> B["Skor beban<br/>berbasis aturan"]
+    F --> P["Penjadwal<br/>CP-SAT / greedy"]
+    F --> E["Check-in dan<br/>impor KRS"]
+    E -.-> G[("Groq API")]
+    B --> P
+    M["Model stres personal<br/>regresi linear"] --> P
+    B --> D[("SQLite")]
+    P --> D
+    E --> D
+    D --> M
 ```
- Browser ──► Flask (routes) ──┬── services/  beban, penjadwal, ekstraksi,
-                              │              jadwal, insight, llm, ...
-                              └── SQLite via SQLAlchemy (skema dikelola Flask-Migrate)
-                                             │
-                                             └── Groq API (gpt-oss-20b)
-```
 
-- **Semua angka dihitung oleh kode sendiri.** LLM hanya dipakai untuk membaca teks (cerita check-in, teks KRS) dan menyusun kalimat.
-- Hasil prakiraan dan insight dihitung ulang dari data terbaru setiap kali halaman dibuka.
+Prinsip rancangannya:
 
-## Tech Stack
+- **Angka dihitung oleh kode sendiri.** LLM hanya membaca teks dan foto, serta menulis kalimat tanggapan.
+- **Prakiraan dan model dipisah.** Prakiraan cuaca selalu berbasis aturan. Model personal bersifat tambahan dan baru aktif setelah 10 hari check-in.
+- **Hasil disimpan.** Rencana dan koefisien model disusun saat data berubah, bukan dihitung ulang di setiap halaman.
+
+### Model stres personal
+
+Regresi linear dengan fitur rata-rata tidur 3 hari, jam akademik, kuliah pagi, tekanan deadline, dan sentimen 3 hari sebelumnya. Evaluasi memakai pembagian waktu 80:20 dengan metrik R² dan MAE, yang bisa dilihat di halaman Insight. Model ini menggambarkan pola, bukan hubungan sebab-akibat.
+
+### Evaluasi penjadwal
+
+Perintah `flask bandingkan-penjadwal` menjalankan kedua metode pada masalah yang sama tanpa mengubah rencana tersimpan. Contoh hasil pada data contoh (3 deadline, rentang 15 hari):
+
+| Metrik | Tanpa rencana | Greedy | CP-SAT |
+| --- | ---: | ---: | ---: |
+| Skor hari terberat (tanpa batas atas) | 14,5 | 10,5 | 10,5 |
+| Jumlah hari Badai | 4 | 2 | 2 |
+| Jarak rata-rata sesi terakhir ke tenggat (hari) | 1,0 | 3,0 | 3,7 |
+| Waktu komputasi | – | < 1 ms | 33 ms |
+
+"Tanpa rencana" mengandaikan semua pekerjaan dikerjakan pada H-1. Pada kasus ini CP-SAT dan greedy menghasilkan beban puncak yang sama, sedangkan CP-SAT menyelesaikan persiapan lebih awal. Hasil bergantung pada data dan tanggal saat perintah dijalankan.
+
+## Teknologi
 
 | Lapisan | Teknologi |
 | --- | --- |
-| Backend | Python 3, Flask, Flask-SQLAlchemy, Flask-Migrate |
+| Backend | Python, Flask, Flask-SQLAlchemy, Flask-Migrate |
 | Database | SQLite |
 | Optimasi | Google OR-Tools (CP-SAT) |
-| Analisis | scikit-learn (LinearRegression), pandas, NumPy |
-| Sentimen | Leksikon bahasa Indonesia |
-| LLM | Groq API, `openai/gpt-oss-20b` (OpenAI-compatible, dapat diganti via `GROQ_MODEL`); cadangan lokal Ollama |
-| Frontend | Jinja2, Bootstrap 5, JavaScript (fetch), Tabler Icons |
-| Visualisasi | Chart.js |
+| Analisis | scikit-learn, pandas, NumPy, leksikon sentimen bahasa Indonesia |
+| LLM | Groq API: `openai/gpt-oss-20b` (teks) dan `qwen/qwen3.8-27b` (foto); cadangan teks lewat Ollama |
+| Pemrosesan file | pypdf, PyMuPDF, Pillow, icalendar, openpyxl |
+| Frontend | Jinja2, CSS dengan *design token*, JavaScript tanpa framework, Bootstrap 5, Chart.js, Tabler Icons |
 
 ## Memulai
 
 ### Prasyarat
 
-- Python 3.10+
-- API key [Groq](https://console.groq.com)
+- Python 3.10 atau lebih baru (dikembangkan dengan Python 3.13)
+- API key [Groq](https://console.groq.com) untuk membaca cerita dan foto KRS. Tanpa API key, check-in memakai cadangan regex, tetapi impor foto tidak tersedia.
+- Koneksi internet di browser, karena Bootstrap, Chart.js, font, dan ikon dimuat dari CDN
 
 ### Instalasi
 
 ```bash
-git clone <url-repo> prakira
-cd prakira
-
+git clone https://github.com/vnz626/sksehat-student-wellbeing.git
+cd sksehat-student-wellbeing
 python -m venv venv
-# Windows (PowerShell)
-venv\Scripts\Activate.ps1
-# Linux / macOS
-source venv/bin/activate
+```
 
+Aktifkan *virtual environment* di Windows (PowerShell):
+
+```powershell
+venv\Scripts\Activate.ps1
+```
+
+Atau di Linux dan macOS:
+
+```bash
+source venv/bin/activate
+```
+
+Pasang dependensi dan salin berkas konfigurasi:
+
+```bash
 pip install -r requirements.txt
+cp .env.example .env        # Windows: copy .env.example .env
 ```
 
 ### Konfigurasi
 
-Salin `.env.example` menjadi `.env`, lalu isi nilainya:
+| Variabel | Wajib | Keterangan |
+| --- | :---: | --- |
+| `SECRET_KEY` | Disarankan | Kunci rahasia Flask; jika kosong, dibuat acak setiap aplikasi dijalankan |
+| `GROQ_API_KEY` | Untuk fitur AI | Membaca cerita check-in, teks KRS, dan foto KRS |
+| `GROQ_MODEL` | Tidak | Model teks, bawaan `openai/gpt-oss-20b` |
+| `GROQ_VISION_MODEL` | Tidak | Model foto, bawaan `qwen/qwen3.8-27b` (daftar model Groq dapat berubah) |
+| `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | Tidak | Cadangan LLM lokal untuk teks |
+| `DATABASE_URL` | Tidak | Bawaan: `sksehat.db` di folder proyek |
+
+Buat nilai `SECRET_KEY` dengan:
 
 ```bash
-cp .env.example .env        # Windows: copy .env.example .env
+python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-| Variabel | Keterangan |
-| --- | --- |
-| `SECRET_KEY` | Kunci rahasia Flask. Buat dengan `python -c "import secrets; print(secrets.token_hex(32))"` |
-| `GROQ_API_KEY` | API key Groq untuk membaca cerita check-in dan teks KRS |
-| `GROQ_MODEL` | Opsional, default `openai/gpt-oss-20b` |
-| `GROQ_VISION_MODEL` | Opsional, model pembaca foto KRS, default `qwen/qwen3.8-27b` (daftar model Groq sering berganti) |
-
-> `.env` berisi kredensial dan tidak boleh di-commit.
+> [!IMPORTANT]
+> Berkas `.env` berisi kredensial dan tidak boleh di-commit.
 
 ### Menjalankan
 
 ```bash
-flask init-db        # menjalankan migrasi dan membuat profil default
-python seed.py       # opsional, MENGHAPUS data lama: jadwal contoh, 60 hari catatan, 7 deadline
-flask run            # http://127.0.0.1:5000
-flask bandingkan-penjadwal   # tabel greedy vs CP-SAT dari data saat ini (tidak mengubah rencana)
+flask init-db     # membuat dan memutakhirkan database
+flask run         # buka http://127.0.0.1:5000
 ```
 
-### Migrasi database
-
-Skema database dikelola dengan Flask-Migrate (Alembic). Setelah mengubah `models.py`:
+Untuk mencoba dengan data contoh (jadwal, deadline, dan 60 hari check-in):
 
 ```bash
-flask db migrate -m "keterangan perubahan"   # membuat file migrasi baru
-flask db upgrade                             # menerapkan migrasi ke database
+python seed.py
 ```
 
-## Halaman
+> [!WARNING]
+> `seed.py` menghapus jadwal, deadline, dan riwayat check-in yang sudah ada. Jalankan hanya pada database percobaan.
 
-| Menu | URL | Isi |
-| --- | --- | --- |
-| Beranda | `/` | Check-in, peringatan, prakiraan 7 hari, kuliah dan checklist sesi hari ini |
-| Rencana | `/rencana` | Deadline, jadwal, dan sesi persiapan dalam grid Minggu/Hari; impor jadwal |
-| Insight | `/insight` | Tren, kebiasaan persiapan, pola stres, pemicu, Sweet Spot tidur, riwayat check-in |
-| Profil | `/profil` | Nama, jam belajar (maksimal per hari, jendela, hari libur), jam pengingat, tema |
+### Perintah pengembangan
 
-## Struktur Project
+| Perintah | Fungsi |
+| --- | --- |
+| `flask init-db` | Menjalankan semua migrasi dan membuat profil bawaan |
+| `flask db migrate -m "keterangan"` | Membuat berkas migrasi setelah `models.py` berubah |
+| `flask db upgrade` | Menerapkan migrasi ke database |
+| `flask bandingkan-penjadwal` | Mencetak perbandingan greedy dan CP-SAT |
+| `flask hitung-sentimen` | Menghitung ulang skor sentimen semua cerita |
 
-```
-prakira/
-├── app.py                 # inisialisasi Flask, Flask-Migrate, perintah CLI
-├── config.py              # baca .env
-├── models.py              # Profil, CatatanHarian, JadwalKuliah, Deadline, SesiPersiapan, ChatHistory, ModelPersonal
-├── seed.py                # jadwal contoh + data dummy 60 hari + deadline + sesi
+## Struktur proyek
+
+```text
+.
+├── app.py                 # application factory dan perintah CLI
+├── config.py              # konfigurasi dari .env
+├── models.py              # model database
+├── seed.py                # data contoh
 ├── migrations/            # riwayat skema database (Alembic)
 ├── routes/
-│   ├── main.py            # beranda, insight, riwayat check-in
+│   ├── main.py            # Beranda, Insight, riwayat check-in
 │   ├── rencana.py         # jadwal dan deadline
-│   ├── profil.py          # profil
-│   └── api.py             # endpoint JSON /api/*
+│   ├── profil.py          # pengaturan pengguna
+│   └── api.py             # endpoint JSON
 ├── services/
-│   ├── beban.py           # skor beban harian dan prakiraan cuaca
-│   ├── penjadwal.py       # penyusun sesi persiapan, greedy, perbandingan, pindah dan centang sesi
-│   ├── cpsat.py           # model CP-SAT
+│   ├── beban.py           # skor beban dan prakiraan
+│   ├── penjadwal.py       # penyusunan rencana, greedy, dan evaluasi
+│   ├── cpsat.py           # model Constraint Programming
 │   ├── estimasi.py        # perkiraan jam persiapan dan sisa kerja
-│   ├── rencana.py         # data tampilan Rencana
-│   ├── ekstraksi.py       # check-in: ekstraksi cerita, validasi, cadangan regex
-│   ├── progres.py         # pencocokan nama tugas dan pencatatan progres
-│   ├── impor_krs.py       # impor teks, foto, dan PDF KRS
-│   ├── waktu.py           # waktu lokal (WIB)
-│   ├── llm.py             # klien Groq (OpenAI-compatible) dan prompt
-│   ├── jadwal.py          # parsing KRS/.ics/CSV, hitung jam kuliah per tanggal
-│   ├── sentimen.py        # skor sentimen cerita
-│   ├── prediksi.py        # model stres personal (regresi linear, koefisien tersimpan)
-│   └── insight.py         # pemicu, Sweet Spot tidur, rekomendasi, data Beranda
-├── templates/
-└── static/
-    ├── css/style.css
-    └── js/ (dashboard.js, rencana.js, impor.js, insight.js, tema.js, ui.js)
+│   ├── prediksi.py        # model stres personal
+│   ├── ekstraksi.py       # pengolahan check-in
+│   ├── progres.py         # pencocokan nama tugas dan progres
+│   ├── impor_krs.py       # impor teks, foto, dan PDF
+│   ├── jadwal.py          # jadwal bernama dan parsing file
+│   ├── rencana.py         # data tampilan halaman
+│   ├── insight.py         # pemicu, kebiasaan, dan sweet spot
+│   ├── sentimen.py        # skor sentimen
+│   ├── llm.py             # klien LLM dan prompt
+│   └── waktu.py           # waktu lokal (WIB)
+├── templates/             # halaman Jinja2
+├── static/                # CSS dan JavaScript
+└── docs/screenshots/      # gambar untuk README
 ```
 
 ## Referensi API
 
-| Endpoint | Method | Deskripsi |
+| Method | Endpoint | Fungsi |
 | --- | --- | --- |
-| `/api/checkin` | POST | Check-in: `{"tidur": 6, "stres": 7, "sesi_selesai": [12], "cerita": "..."}` (minimal satu) |
-| `/api/checkin/progres` | POST | Konfirmasi progres yang ragu: `{"deadline_id": 3, "menit": 120}` |
-| `/api/sesi/<id>` | PATCH | Pindah (`tanggal`, `jam_mulai`), kunci (`dikunci`), atau centang (`selesai`) sesi |
-| `/api/pertemuan?jadwal_id=` | GET | Daftar tanggal pertemuan sebuah mata kuliah |
-| `/api/estimasi?jenis=&bobot=` | GET | Saran jam persiapan beserta asal angkanya |
-| `/api/prakiraan` | GET | Prakiraan beban 7 hari beserta komponen skor dan peringatan |
-| `/api/data?range=7\|30` | GET | Data tren |
-| `/api/insight` | GET | Statistik pemicu (`?bulan=YYYY-MM` opsional) dan Sweet Spot tidur |
-| `/api/jadwal/parse` | POST | Teks (JSON) atau foto/PDF (`multipart`, field `berkas`) menjadi pratinjau jadwal |
+| `GET` | `/api/prakiraan` | Prakiraan 7 hari beserta komponen skor dan peringatan |
+| `GET` | `/api/data?range=7\|30` | Data tren tidur dan stres |
+| `GET` | `/api/insight?bulan=YYYY-MM` | Pemicu stres dan *sweet spot* tidur (`bulan` opsional) |
+| `GET` | `/api/pertemuan?jadwal_id=` | Tanggal pertemuan sebuah mata kuliah |
+| `GET` | `/api/estimasi?jenis=&bobot=` | Saran jam persiapan beserta asal angkanya |
+| `PATCH` | `/api/sesi/<id>` | Memindah, mengunci, atau mencentang sesi |
+| `POST` | `/api/checkin` | Menyimpan check-in |
+| `POST` | `/api/checkin/progres` | Mengonfirmasi progres yang namanya belum pasti |
+| `POST` | `/api/jadwal/parse` | Mengubah teks, foto, atau PDF KRS menjadi pratinjau |
 
-## Catatan
+Contoh isi permintaan `POST /api/checkin` (minimal satu isian):
 
-- Versi ini berjalan dalam **mode pribadi** untuk satu pengguna, tanpa login. Skema database tetap menyimpan `user_id` sehingga dukungan multi-pengguna dapat ditambahkan.
-- Antarmuka dan input menggunakan bahasa Indonesia; skala stres 1–10.
+```json
+{ "tidur": 6.5, "stres": 7, "sesi_selesai": [12], "cerita": "udah ngerjain laporan basdat 2 jam" }
+```
+
+## Privasi
+
+- Data disimpan di berkas SQLite pada komputer sendiri.
+- Cerita check-in, teks KRS, dan foto KRS dikirim ke penyedia LLM untuk dibaca. Potong bagian foto yang memuat data pribadi bila tidak diperlukan.
+- File yang diunggah diproses di memori (maksimal 10 MB) dan tidak disimpan.
+
+## Batasan
+
+- Berjalan dalam **mode pribadi** untuk satu pengguna: belum ada login maupun perlindungan CSRF. Jangan dipasang di server publik sebelum keduanya ditambahkan.
+- Antarmuka dan masukan berbahasa Indonesia, dengan zona waktu WIB.
+- Data contoh bersifat sintetis, sehingga akurasi model pada data tersebut tidak mewakili pemakaian nyata.
+
+### Rencana pengembangan
+
+- [ ] Unit test otomatis dengan pytest
+- [ ] Penyesuaian data contoh agar mencakup riwayat sesi persiapan
+- [ ] Bot Telegram untuk check-in dan pengingat
 
 ## Disclaimer
 
