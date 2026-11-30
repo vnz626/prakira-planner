@@ -1,6 +1,7 @@
 # Web
 flask>=3.0
 flask-sqlalchemy>=3.1
+flask-migrate>=4.0     # migrasi skema database (Alembic)
 python-dotenv>=1.0
 
 # Data & machine learning
