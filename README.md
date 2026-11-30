@@ -61,7 +61,7 @@ Setiap hari dilengkapi penyebab bebannya. Hari **Badai** dalam tiga hari ke depa
 
 - Penyusunan memakai **Constraint Programming (Google OR-Tools CP-SAT)**, dengan metode *greedy* sebagai cadangan dan pembanding.
 - Agenda di kelas (presentasi, kuis, ujian) dipilih per pertemuan mata kuliah dan persiapannya selesai paling lambat H-1. Tugas yang dikumpulkan selesai paling lambat 1 jam sebelum tenggat.
-- Saran jam persiapan berasal dari patokan jenis dan bobot, lalu dikoreksi dari waktu yang benar-benar dipakai.
+- Saran jam persiapan berasal dari patokan jenis dan bobot, lalu dikoreksi dari waktu yang benar-benar dipakai. Saat deadline ditandai selesai, aplikasi menanyakan total jam pengerjaannya (boleh dilewati).
 - Sesi bisa digeser (*drag and drop*), dikunci, dan dicentang selesai. Rencana disusun ulang saat jadwal, deadline, atau pengaturan belajar berubah dan setelah sesi digeser; centang dan progres hanya menyusun ulang kalau sisa kerja berubah 30 menit atau lebih.
 - Setiap deadline diberi status **Aman**, **Mepet**, atau **Kurang waktu**.
 
@@ -110,7 +110,13 @@ Antarmuka memakai satu tema terang dan menyesuaikan layar laptop dan ponsel. Sem
 
 | Beranda | Insight |
 | :---: | :---: |
-| <img src="docs/screenshots/beranda.png" alt="Beranda: check-in, prakiraan 7 hari, dan kegiatan hari ini" width="440"> | <img src="docs/screenshots/insight.png" alt="Insight: tren, kebiasaan persiapan, pola stres, dan pemicu" width="440"> |
+| <img src="docs/screenshots/beranda.png" alt="Beranda: kartu prakiraan hari ini atau besok, check-in, strip 7 hari, dan kegiatan" width="440"> | <img src="docs/screenshots/insight.png" alt="Insight: tren, kebiasaan persiapan, pola stres, dan pemicu" width="440"> |
+
+Tampilan ponsel (lebar 390 px):
+
+| Beranda | Rencana | Insight |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/beranda-hp.png" alt="Beranda di ponsel" width="240"> | <img src="docs/screenshots/rencana-hp.png" alt="Rencana di ponsel" width="240"> | <img src="docs/screenshots/insight-hp.png" alt="Insight di ponsel" width="240"> |
 
 ## Cara kerja
 
@@ -246,6 +252,17 @@ python seed.py
 | `flask sebaran-cuaca` | Mencetak sebaran kategori cuaca 28 hari ke depan |
 | `flask hitung-sentimen` | Menghitung ulang skor sentimen semua cerita |
 
+### Pengujian
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+Tes di folder `tests/` memakai database SQLite di memori dan tidak memanggil LLM, jadi tidak menyentuh `sksehat.db` dan tidak butuh koneksi internet. Yang diuji: penjadwal greedy dan CP-SAT, estimasi jam, skor beban, jadwal kuliah, serta endpoint API.
+
+Dependensi bot Telegram dipisah di `requirements-bot.txt` karena belum dipakai aplikasi web.
+
 ## Struktur proyek
 
 ```text
@@ -255,6 +272,7 @@ python seed.py
 ├── models.py              # model database
 ├── seed.py                # data contoh
 ├── migrations/            # riwayat skema database (Alembic)
+├── tests/                 # unit test pytest
 ├── routes/
 │   ├── main.py            # Beranda, Insight, riwayat check-in
 │   ├── rencana.py         # jadwal dan deadline
@@ -314,7 +332,6 @@ Contoh isi permintaan `POST /api/checkin` (minimal satu isian):
 
 ### Rencana pengembangan
 
-- [ ] Unit test otomatis dengan pytest
 - [ ] Penyesuaian data contoh agar mencakup riwayat sesi persiapan
 - [ ] Bot Telegram untuk check-in dan pengingat
 

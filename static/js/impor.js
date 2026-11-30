@@ -132,8 +132,11 @@
   async function baca(tombol, opsi, pesanTunggu) {
     const status = tombol.parentElement.querySelector(".status-impor");
     tombol.disabled = true;
+    const label = tombol.lastChild;
+    const teksAsli = label.textContent;
+    tombol.classList.add("memuat");
+    label.textContent = tombol.id === "tombol-baca-foto" ? "Membaca foto…" : "Membaca teks…";
     status.textContent = pesanTunggu;
-    status.classList.add("memuat");
     try {
       const respons = await fetch(tombol.dataset.url, Object.assign({ method: "POST" }, opsi));
       const data = await respons.json();
@@ -144,7 +147,8 @@
       status.textContent = "Gagal menghubungi server. Coba lagi ya.";
     } finally {
       tombol.disabled = false;
-      status.classList.remove("memuat");
+      tombol.classList.remove("memuat");
+      label.textContent = teksAsli;
     }
   }
 

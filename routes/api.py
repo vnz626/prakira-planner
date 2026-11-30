@@ -130,6 +130,7 @@ def prakiraan():
 def _prakiraan():
     hasil = beban.prakiraan_beban()
     prediksi.tambahkan_stres(hasil["hari"])
+    rencana.lengkapi_saran(hasil["hari"], layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif()))
     hasil["peringatan"] = beban.peringatan_dini(hasil)
     return hasil
 
@@ -201,6 +202,18 @@ def konfirmasi_progres():
                    f"sekarang {persen}%.",
         "prakiraan": _prakiraan(),
     })
+
+
+@api_bp.route("/jadwal/", defaults={"nama": ""})
+@api_bp.route("/jadwal/<path:nama>")
+def isi_jadwal(nama):
+    """Pertemuan dalam satu jadwal bernama ("" = tanpa nama), untuk dialog Kelola jadwal."""
+    nama = nama or None
+    if nama not in layanan_jadwal.daftar_semester():
+        return jsonify({"error": "Jadwal tidak ditemukan."}), 404
+    return jsonify({"nama": nama, "pertemuan": [
+        {"id": j.id, "matkul": j.matkul, "hari": layanan_jadwal.NAMA_HARI[j.hari],
+         "jam": j.jam_mulai.strftime("%H.%M")} for j in layanan_jadwal.jadwal_semester(nama)]})
 
 
 @api_bp.route("/jadwal/parse", methods=["POST"])

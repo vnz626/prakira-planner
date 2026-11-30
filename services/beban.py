@@ -146,10 +146,15 @@ def agenda_per_hari(mulai, jumlah_hari, user_id=DEFAULT_USER_ID):
     return hasil
 
 
-def tenggat_kumpul(tanggal, user_id=DEFAULT_USER_ID):
-    """(DeadlineRingkas, jam) tugas yang dikumpulkan pada tanggal itu."""
-    daftar = Deadline.query.filter_by(user_id=user_id, tempat="kumpul", tanggal=tanggal, selesai=False)
-    return [(ringkas(d), d.jam or time(23, 59)) for d in daftar]
+def kumpul_per_hari(mulai, jumlah_hari, user_id=DEFAULT_USER_ID):
+    """{tanggal: [(DeadlineRingkas, jam)]} tugas yang dikumpulkan, satu query untuk banyak hari."""
+    daftar = Deadline.query.filter(
+        Deadline.user_id == user_id, Deadline.tempat == "kumpul", Deadline.selesai.is_(False),
+        Deadline.tanggal >= mulai, Deadline.tanggal < mulai + timedelta(days=jumlah_hari))
+    hasil = {}
+    for d in daftar:
+        hasil.setdefault(d.tanggal, []).append((ringkas(d), d.jam or time(23, 59)))
+    return hasil
 
 
 def _teks_komponen(nama, nilai, tanggal, daftar_deadline, jam_pertama, agenda=(), kumpul=(), pendek=True):
@@ -185,10 +190,11 @@ def komponen_alasan(sumbangan):
 
 
 def skor_hari(tanggal, user_id=DEFAULT_USER_ID, jadwal=None, daftar_deadline=None,
-              persiapan=None, agenda=None):
+              persiapan=None, agenda=None, kumpul=None):
     """Skor beban satu hari beserta komponen, cuaca, dan alasan singkatnya.
 
-    `jadwal` dan `daftar_deadline` boleh diisi supaya tidak query ulang saat dipanggil berkali-kali.
+    `jadwal`, `daftar_deadline`, `persiapan`, `agenda`, dan `kumpul` boleh diisi (hasil fungsi
+    *_per_hari) supaya tidak query ulang saat dipanggil untuk banyak hari.
     """
     if jadwal is None:
         jadwal = layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif(user_id), user_id)
@@ -198,6 +204,8 @@ def skor_hari(tanggal, user_id=DEFAULT_USER_ID, jadwal=None, daftar_deadline=Non
         persiapan = jam_persiapan_per_hari(tanggal, 1, user_id)
     if agenda is None:
         agenda = agenda_per_hari(tanggal, 1, user_id)
+    if kumpul is None:
+        kumpul = kumpul_per_hari(tanggal, 1, user_id)
     agenda_hari = agenda.get(tanggal, [])
 
     kuliah = layanan_jadwal.hitung_beban_kuliah(tanggal, user_id, jadwal)
@@ -214,10 +222,10 @@ def skor_hari(tanggal, user_id=DEFAULT_USER_ID, jadwal=None, daftar_deadline=Non
     jam_pertama = min(sesi) if sesi else None
     disebut = komponen_alasan(sumbangan)
     if disebut:
-        kumpul = tenggat_kumpul(tanggal, user_id)
+        kumpul_hari = kumpul.get(tanggal, [])
         alasan, alasan_lengkap = (
             " + ".join(_teks_komponen(k, komponen[k], tanggal, daftar_deadline, jam_pertama,
-                                      agenda_hari, kumpul, pendek) for k in disebut)
+                                      agenda_hari, kumpul_hari, pendek) for k in disebut)
             for pendek in (True, False))
     else:
         alasan = alasan_lengkap = ("beban ringan" if skor > 0 else "libur kuliah, tanpa deadline dekat")
@@ -247,7 +255,8 @@ def prakiraan_beban(mulai=None, jumlah_hari=7, user_id=DEFAULT_USER_ID):
     daftar_deadline = deadline_aktif(user_id)
     persiapan = jam_persiapan_per_hari(mulai, jumlah_hari, user_id)
     agenda = agenda_per_hari(mulai, jumlah_hari, user_id)
-    hari = [skor_hari(mulai + timedelta(days=i), user_id, jadwal, daftar_deadline, persiapan, agenda)
+    kumpul = kumpul_per_hari(mulai, jumlah_hari, user_id)
+    hari = [skor_hari(mulai + timedelta(days=i), user_id, jadwal, daftar_deadline, persiapan, agenda, kumpul)
             for i in range(jumlah_hari)]
     terberat = max(hari, key=lambda h: h["skor"])
     return {

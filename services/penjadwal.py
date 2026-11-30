@@ -244,6 +244,7 @@ def bangun_masalah(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, sekaran
         libur = profil.daftar_libur()
         daftar_deadline = beban.deadline_aktif(user_id)
         agenda = beban.agenda_per_hari(mulai, jumlah, user_id)
+        kumpul = beban.kumpul_per_hari(mulai, jumlah, user_id)
         model = prediksi.ambil_model(user_id)
         asumsi = prediksi.kebiasaan_3_hari(user_id) if model else None
         for i in range(jumlah):
@@ -252,7 +253,7 @@ def bangun_masalah(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, sekaran
             tetap_hari = [s for s in tetap if s.tanggal == tgl]
             # Skor beban hari itu sebelum sesi baru ditaruh (tanpa batas atas 10)
             dasar = beban.skor_hari(tgl, user_id, jadwal, daftar_deadline,
-                                    {tgl: sum(s.menit for s in tetap_hari) / 60}, agenda)
+                                    {tgl: sum(s.menit for s in tetap_hari) / 60}, agenda, kumpul)
             skor = sum(dasar["sumbangan"].values())
             stres = prediksi.prediksi(model, prediksi.fitur_hari(asumsi, dasar["komponen"])) if model else None
 

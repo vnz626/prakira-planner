@@ -170,7 +170,13 @@ def _terapkan_edit(item, data):
 # ---------------------------------------------------------------------------
 
 def render_rencana(minggu=None, status=200, dialog=None):
-    """`dialog`: {"nama": "impor"|"deadline"|"jadwal", ...} untuk membuka lagi dialog yang gagal."""
+    """`dialog`: {"nama": "impor"|"deadline"|"jadwal", ...} untuk membuka lagi dialog yang gagal.
+
+    Catatan efek samping: walaupun dipanggil dari GET, fungsi ini bisa menulis ke database lewat
+    susun_harian_jika_perlu(). Itu disengaja: sekali sehari sesi yang sudah lewat tanpa dicentang
+    ditandai "terlewat" dan waktunya dijadwalkan ulang, tanpa perlu cron atau proses latar.
+    Pemuatan berikutnya di hari yang sama hanya membaca.
+    """
     kabari_geser(penjadwal.susun_harian_jika_perlu())
     hari_ini = waktu.hari_ini()
     senin = _senin(minggu or request.values.get("minggu"))
@@ -201,7 +207,7 @@ def render_rencana(minggu=None, status=200, dialog=None):
         jadwal=jadwal,
         semester_aktif=aktif,
         semua_semester=layanan_jadwal.daftar_semester(),
-        isi_jadwal=[(nama, layanan_jadwal.jadwal_semester(nama)) for nama in layanan_jadwal.daftar_semester()],
+        jumlah_per_jadwal=layanan_jadwal.jumlah_per_semester(),
         jenis=estimasi.JENIS,
         nama_hari=NAMA_HARI,
         hari_ini=hari_ini,
@@ -277,8 +283,18 @@ def deadline_edit(id):
 
 @rencana_bp.route("/rencana/deadline/<int:id>/selesai", methods=["POST"])
 def deadline_selesai(id):
+    """Tandai selesai / buka lagi. Saat ditandai selesai, `jam_nyata` (opsional) dari dialog
+    "Total kira-kira berapa jam?" disimpan untuk koreksi estimasi berikutnya."""
     item = _deadline_atau_404(id)
     item.selesai = not item.selesai
+    if item.selesai:
+        try:
+            jam = ambil_angka(request.form, "jam_nyata", "Total jam", 0.5, estimasi.ESTIMASI_MAKS)
+        except ValidasiError:
+            jam = None  # isian tidak wajar: dilewati, tidak membatalkan "selesai"
+        item.jam_nyata = estimasi.bulat_setengah(jam) if jam is not None else None
+    else:
+        item.jam_nyata = None
     db.session.commit()
     susun_dan_kabari()
     flash(f"'{item.judul}' " + ("ditandai selesai." if item.selesai else "dibuka lagi."), "sukses")

@@ -258,7 +258,9 @@
     if (modeEdit) {
       document.getElementById("form-selesai-deadline").action = urlId(dialogDl.dataset.urlSelesai, nilai.id);
       document.getElementById("form-hapus-deadline").action = urlId(dialogDl.dataset.urlHapus, nilai.id);
-      document.querySelector("#form-selesai-deadline span").textContent = nilai.selesai ? "Buka lagi" : "Tandai selesai";
+      const formSelesai = document.getElementById("form-selesai-deadline");
+      formSelesai.querySelector("span").textContent = nilai.selesai ? "Buka lagi" : "Tandai selesai";
+      formSelesai.dataset.tanyaJam = nilai.selesai ? "" : String(nilai.jam_tercatat || "");
     }
     tampilkanTempat();
     const pertemuan = nilai.pertemuan || (nilai.tempat === "kelas" ? nilai.tanggal : "");
@@ -325,6 +327,60 @@
     const data = JSON.parse(dialogDl.dataset.isi);
     bukaDeadline(data, false);
   }
+
+  // ---------- Tandai selesai: tanya total jam nyata (boleh dilewati) ----------
+  const dialogJam = document.getElementById("dialog-jam-nyata");
+  const isianJam = document.getElementById("isian-jam-nyata");
+  document.getElementById("form-selesai-deadline").addEventListener("submit", (e) => {
+    const form = e.target;
+    if (form.querySelector("span").textContent === "Buka lagi") return;
+    e.preventDefault();
+    const formJam = document.getElementById("form-jam-nyata");
+    formJam.action = form.action;
+    isianJam.value = Number(form.dataset.tanyaJam) || "";
+    dialogDl.close();
+    dialogJam.showModal();
+    isianJam.focus();
+  });
+  dialogJam.querySelectorAll("[data-geser-nyata]").forEach((t) => t.addEventListener("click", () => {
+    const baru = (Number(isianJam.value) || 0) + Number(t.dataset.geserNyata);
+    isianJam.value = Math.min(100, Math.max(0.5, Math.round(baru * 2) / 2));
+  }));
+  document.getElementById("form-jam-nyata").addEventListener("submit", (e) => {
+    // "Lewati" mengirim form tanpa angka
+    if (e.submitter && e.submitter.name === "lewati") isianJam.value = "";
+  });
+
+  // ---------- Dialog Kelola: daftar pertemuan dimuat saat "Pisahkan" dibuka ----------
+  const dialogKelola = document.getElementById("dialog-kelola");
+  dialogKelola.addEventListener("toggle", async (e) => {
+    const lipat = e.target.closest ? e.target.closest("[data-isi-jadwal]") : null;
+    if (!lipat || !lipat.open || lipat.dataset.dimuat) return;
+    const daftar = lipat.querySelector(".daftar-pisah");
+    try {
+      const r = await fetch(dialogKelola.dataset.urlIsi + encodeURIComponent(lipat.dataset.isiJadwal));
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+      daftar.replaceChildren(...data.pertemuan.map((j) => {
+        const li = document.createElement("li");
+        const label = document.createElement("label");
+        label.className = "centang-baris";
+        const kotak = document.createElement("input");
+        Object.assign(kotak, { type: "checkbox", name: "id", value: String(j.id) });
+        const teks = document.createElement("span");
+        teks.textContent = j.matkul + " ";
+        const kecil = document.createElement("small");
+        kecil.textContent = `${j.hari} ${j.jam}`;
+        teks.appendChild(kecil);
+        label.append(kotak, teks);
+        li.appendChild(label);
+        return li;
+      }));
+      lipat.dataset.dimuat = "1";
+    } catch (err) {
+      daftar.innerHTML = "<li>Gagal memuat. Tutup lalu buka lagi.</li>";
+    }
+  }, true);
 
   terapkan();
 })();

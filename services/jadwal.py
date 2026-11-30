@@ -262,6 +262,13 @@ def daftar_semester(user_id=DEFAULT_USER_ID):
     return [s for (s,) in hasil]
 
 
+def jumlah_per_semester(user_id=DEFAULT_USER_ID):
+    """{nama jadwal: jumlah pertemuan}, satu query."""
+    hasil = (db.session.query(JadwalKuliah.semester, db.func.count(JadwalKuliah.id))
+             .filter_by(user_id=user_id).group_by(JadwalKuliah.semester).all())
+    return dict(hasil)
+
+
 def ganti_nama_jadwal(lama, baru, user_id=DEFAULT_USER_ID):
     aktif = semester_aktif(user_id)
     for j in JadwalKuliah.query.filter_by(user_id=user_id, semester=lama):

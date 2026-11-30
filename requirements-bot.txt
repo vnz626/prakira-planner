@@ -1,0 +1,3 @@
+# Dependensi tambahan untuk bot Telegram (belum dipakai aplikasi web)
+-r requirements.txt
+python-telegram-bot[job-queue]>=21.0

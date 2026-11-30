@@ -1,17 +1,34 @@
-{# Kelola jadwal bernama: pakai, ganti nama, pisahkan, hapus. #}
+{# Kelola jadwal bernama: pakai, ganti nama, pisahkan, hapus.
+   Daftar pertemuan tiap jadwal dimuat dari /api/jadwal/<nama> saat bagian "Pisahkan" dibuka. #}
 <dialog class="lembar lembar-lebar" id="dialog-kelola" aria-labelledby="judul-kelola"
+        data-url-isi="{{ url_for('api.isi_jadwal') }}"
         {% if dialog and dialog.nama == 'kelola' %}data-buka-otomatis{% endif %}>
   <div class="lembar-pegangan" aria-hidden="true"></div>
   <div class="lembar-isi">
     <div class="lembar-kepala">
-      <h2 class="judul-kartu" id="judul-kelola">Kelola jadwal</h2>
+      <h2 class="judul-kartu" id="judul-kelola">Kelola jadwal kuliah</h2>
       <button type="button" class="tombol-ikon" data-tutup-dialog aria-label="Tutup"><i class="ti ti-x ikon" aria-hidden="true"></i></button>
     </div>
-    {% for nama, baris in isi_jadwal %}
+    {% if semua_semester %}
+      <form method="post" action="{{ url_for('rencana.jadwal_aktifkan') }}" class="pilih-jadwal">
+        <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
+        <label for="jadwal-dipakai">Jadwal yang dipakai</label>
+        <select id="jadwal-dipakai" name="nama" data-kirim-otomatis>
+          {% for s in semua_semester %}
+            <option value="{{ s or '' }}" {{ 'selected' if s == semester_aktif }}>{{ s or 'Tanpa nama' }}</option>
+          {% endfor %}
+        </select>
+        <noscript><button type="submit">Pakai</button></noscript>
+      </form>
+    {% else %}
+      <p class="teks-pendukung">Belum ada jadwal kuliah. Impor dulu lewat tombol Impor jadwal.</p>
+    {% endif %}
+    {% for nama in semua_semester %}
+      {% set jumlah = jumlah_per_jadwal.get(nama, 0) %}
       <section class="satu-jadwal" aria-label="Jadwal {{ nama or 'Tanpa nama' }}">
         <div class="satu-jadwal-kepala">
           <strong>{{ nama or 'Tanpa nama' }}</strong>
-          <span class="teks-pendukung">{{ baris|length }} pertemuan{{ ' · sedang dipakai' if nama == semester_aktif }}</span>
+          <span class="teks-pendukung">{{ jumlah }} pertemuan{{ ' · sedang dipakai' if nama == semester_aktif }}</span>
         </div>
         <form method="post" action="{{ url_for('rencana.jadwal_ganti_nama') }}" class="baris-aksi">
           <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
@@ -19,17 +36,12 @@
           <input type="text" name="baru" maxlength="20" required value="{{ nama or '' }}" aria-label="Nama baru">
           <button type="submit">Ganti nama</button>
         </form>
-        <details class="terlipat">
+        <details class="terlipat" data-isi-jadwal="{{ nama or '' }}">
           <summary>Pisahkan mata kuliah ke jadwal lain <i class="ti ti-chevron-down ikon" aria-hidden="true"></i></summary>
           <form method="post" action="{{ url_for('rencana.jadwal_pisah') }}">
             <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
             <button type="button" class="tombol-teks" data-centang-semua>Centang semua</button>
-            <ul class="daftar-pisah">
-              {% for j in baris %}
-                <li><label class="centang-baris"><input type="checkbox" name="id" value="{{ j.id }}">
-                  <span>{{ j.matkul }} <small>{{ nama_hari[j.hari] }} {{ j.jam_mulai.strftime('%H.%M') }}</small></span></label></li>
-              {% endfor %}
-            </ul>
+            <ul class="daftar-pisah" aria-live="polite"><li class="teks-pendukung">Memuat…</li></ul>
             <div class="baris-aksi">
               <input type="text" name="baru" maxlength="20" required placeholder="Nama jadwal baru" aria-label="Nama jadwal baru">
               <button type="submit">Pindahkan</button>
@@ -37,7 +49,7 @@
           </form>
         </details>
         <form method="post" action="{{ url_for('rencana.jadwal_buang') }}"
-              data-konfirmasi="Hapus jadwal {{ nama or 'Tanpa nama' }} beserta {{ baris|length }} pertemuannya? Deadline tetap ada.">
+              data-konfirmasi="Hapus jadwal {{ nama or 'Tanpa nama' }} beserta {{ jumlah }} pertemuannya? Deadline tetap ada.">
           <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
           <input type="hidden" name="nama" value="{{ nama or '' }}">
           <button type="submit" class="tombol-teks tombol-bahaya"><i class="ti ti-trash ikon" aria-hidden="true"></i>Hapus jadwal ini</button>

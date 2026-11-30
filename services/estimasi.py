@@ -59,10 +59,20 @@ def faktor_dari_riwayat(riwayat):
     return min(max(faktor, FAKTOR_MIN), FAKTOR_MAKS), len(berisi)
 
 
+def menit_nyata(d):
+    """Total waktu pengerjaan deadline yang sudah selesai (menit).
+
+    Jawaban pengguna saat menandai selesai (jam_nyata) lebih dipercaya daripada jumlah sesi yang
+    dicentang, karena banyak pekerjaan dilakukan di luar sesi tanpa dicatat.
+    """
+    if d.jam_nyata is not None:
+        return d.jam_nyata * 60
+    return sum(s.menit_realisasi or 0 for s in d.sesi if s.status == "selesai")
+
+
 def riwayat_jenis(jenis, user_id=DEFAULT_USER_ID):
     selesai = Deadline.query.filter_by(user_id=user_id, jenis=jenis, selesai=True)
-    return [(sum(s.menit_realisasi or 0 for s in d.sesi if s.status == "selesai"), d.estimasi_jam)
-            for d in selesai]
+    return [(menit_nyata(d), d.estimasi_jam) for d in selesai]
 
 
 def saran_estimasi(jenis, bobot, user_id=DEFAULT_USER_ID):

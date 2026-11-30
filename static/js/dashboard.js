@@ -1,11 +1,8 @@
-// Beranda: rincian singkat hari prakiraan, checklist sesi hari ini, dan check-in hibrida.
+// Beranda: kartu utama (hari ini atau besok), strip 7 hari, checklist sesi, dan check-in hibrida.
 (function () {
   "use strict";
 
-  const NAMA_BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli",
-    "Agustus", "September", "Oktober", "November", "Desember"];
-
-  function angka(x) { return String(Math.round(x * 10) / 10).replace(".", ","); }
+    function angka(x) { return String(Math.round(x * 10) / 10).replace(".", ","); }
   const skorTeks = (x) => Number(x).toFixed(1).replace(".", ","); // skor cuaca selalu 1 desimal
   function buat(tag, kelas, teks) {
     const el = document.createElement(tag);
@@ -22,46 +19,30 @@
   // ===================== Prakiraan =====================
   const dataEl = document.getElementById("data-prakiraan");
   let prakiraan = dataEl ? JSON.parse(dataEl.textContent) : null;
-  let dipilih = 0;
   const deret = document.getElementById("deret-cuaca");
-  const detail = document.getElementById("detail-hari");
+  let dipilih = deret ? Number(deret.dataset.fokus) : 0;
 
-  // Hanya hal yang menambah beban hari itu, sebagai label pendek
-  function penyebab(h) {
-    const k = h.komponen, hasil = [];
-    if (k.jam_kuliah) hasil.push(`Kuliah ${angka(k.jam_kuliah)} jam`);
-    if (k.kuliah_pagi) hasil.push(`Kuliah pagi ${h.jam_pertama || ""}`.trim());
-    if (k.jam_persiapan) hasil.push(`Persiapan ${angka(k.jam_persiapan)} jam`);
-    (h.agenda || []).forEach((judul) => hasil.push(judul));
-    if (k.tekanan && h.deadline) hasil.push(h.deadline);
-    return hasil;
-  }
-
+  // Kartu utama menampilkan hari yang dipilih di strip 7 hari
   function tampilkanDetail(i) {
-    if (!prakiraan || !detail) return;
+    const kartu = document.getElementById("kartu-utama");
+    if (!prakiraan || !kartu) return;
     dipilih = i;
     const h = prakiraan.hari[i];
-    const tgl = new Date(h.tanggal + "T00:00:00");
-    detail.replaceChildren();
-
-    const judul = buat("p", "rincian-judul cuaca-" + h.cuaca_kunci);
-    judul.appendChild(ikonCuaca(h.cuaca_kunci));
-    judul.appendChild(buat("strong", "", `${h.hari}, ${tgl.getDate()} ${NAMA_BULAN[tgl.getMonth()]}`));
-    judul.appendChild(buat("span", "", `${h.cuaca_nama} ${skorTeks(h.skor)}/10`));
-    detail.appendChild(judul);
-
-    const daftar = penyebab(h);
-    if (daftar.length) {
-      const chip = buat("ul", "chip-penyebab");
-      daftar.forEach((teks) => chip.appendChild(buat("li", "", teks)));
-      detail.appendChild(chip);
-    } else {
-      detail.appendChild(buat("p", "catatan-kecil", "Hari longgar: tidak ada kuliah, persiapan, atau deadline dekat."));
-    }
-    if (h.stres !== null && h.stres !== undefined) {
+    const isi = (nama) => kartu.querySelector(`[data-utama="${nama}"]`);
+    const sebutan = i === 0 ? "Hari ini" : i === 1 ? "Besok" : h.hari;
+    kartu.className = "kartu-utama cuaca-" + h.cuaca_kunci;
+    isi("ikon").replaceChildren(ikonCuaca(h.cuaca_kunci));
+    isi("label").textContent = `${sebutan}, ${h.label_tanggal}`;
+    isi("skor").textContent = skorTeks(h.skor);
+    isi("nama").textContent = h.cuaca_nama;
+    isi("alasan").textContent = h.alasan_lengkap.charAt(0).toUpperCase() + h.alasan_lengkap.slice(1);
+    isi("saran").textContent = h.saran;
+    const stres = isi("stres");
+    stres.hidden = h.stres === null || h.stres === undefined;
+    if (!stres.hidden) {
       let teks = `Dari polamu, hari seperti ini biasanya stres ${Math.round(h.stres)}/10.`;
       if (h.stres_whatif !== null) teks += ` Kalau tidurmu 8 jam, sekitar ${angka(h.stres_whatif)}.`;
-      detail.appendChild(buat("p", "catatan-kecil", teks));
+      stres.textContent = teks;
     }
     deret.querySelectorAll(".hari-cuaca").forEach((el, j) => el.setAttribute("aria-pressed", String(j === i)));
   }
@@ -70,6 +51,7 @@
     deret.querySelectorAll(".hari-cuaca").forEach((el, i) => {
       const h = prakiraan.hari[i];
       el.className = "hari-cuaca cuaca-" + h.cuaca_kunci;
+      el.title = h.alasan_lengkap;
       el.querySelector(".hari-ikon").replaceChildren(ikonCuaca(h.cuaca_kunci));
       el.querySelector("[data-skor]").textContent = skorTeks(h.skor);
       el.querySelector("[data-kata]").textContent = h.cuaca_nama;
@@ -82,7 +64,6 @@
       const kartu = e.target.closest(".hari-cuaca");
       if (kartu) tampilkanDetail(Number(kartu.dataset.indeks));
     });
-    tampilkanDetail(0);
   }
 
   // ===================== Simpan dan segarkan =====================
@@ -194,7 +175,9 @@
       return;
     }
     tombol.disabled = true;
-    katakan("Sebentar ya...");
+    const teksAsli = tombol.lastChild.textContent;
+    tombol.classList.add("memuat");
+    tombol.lastChild.textContent = cerita ? "Membaca cerita…" : "Menyimpan…";
     try {
       const data = await kirim(form.dataset.url, { tidur, stres, cerita });
       // Dialog masih terbuka (toast tertutup latarnya), jadi pemberitahuannya ikut ditulis di balasan
@@ -211,6 +194,8 @@
       katakan(pesanGagal(err));
     } finally {
       tombol.disabled = false;
+      tombol.classList.remove("memuat");
+      tombol.lastChild.textContent = teksAsli;
     }
   });
 })();

@@ -69,30 +69,51 @@ def validasi_catatan(form):
 @main_bp.route("/")
 def dashboard():
     # Beranda: peringatan, prakiraan 7 hari, kegiatan hari ini, check-in, ringkasan, tren.
+    # Efek samping disengaja di GET: sekali sehari sesi terlewat dijadwalkan ulang (lihat render_rencana)
     hasil = penjadwal.susun_harian_jika_perlu()
     if hasil and hasil["dipindah"]:
         flash(penjadwal.pesan_dipindah(hasil["dipindah"]), "toast")
     return render_template("dashboard.html", **data_beranda())
 
 
+JAM_FOKUS_BESOK = 18  # mulai jam ini, Beranda menampilkan besok
+
+
 def data_beranda():
+    """Data Beranda. Sebelum 18.00 fokusnya hari ini; mulai 18.00 fokusnya besok."""
+    sekarang = waktu.sekarang()
+    hari_ini = sekarang.date()
+    jadwal = layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif(), DEFAULT_USER_ID)
     prakiraan = beban.prakiraan_beban()
     prediksi.tambahkan_stres(prakiraan["hari"])
+    rencana.lengkapi_saran(prakiraan["hari"], jadwal)
     profil = db.session.get(Profil, DEFAULT_USER_ID)
-    hari_ini = waktu.hari_ini()
     libur = rencana.libur_pengguna()
     kartu = [rencana.kartu_deadline(d, hari_ini, libur) for d in rencana.deadline_aktif_urut()]
-    senin = hari_ini - timedelta(days=hari_ini.weekday())
-    jadwal = layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif(), DEFAULT_USER_ID)
     catatan = CatatanHarian.query.filter_by(user_id=DEFAULT_USER_ID, tanggal=hari_ini).first()
+
+    fokus = 1 if sekarang.hour >= JAM_FOKUS_BESOK else 0
+    tgl_fokus = hari_ini + timedelta(days=fokus)
+
+    def kegiatan(tgl):
+        senin = tgl - timedelta(days=tgl.weekday())
+        return rencana.data_minggu(senin, jadwal)["hari"][tgl.weekday()]["kegiatan"]
+
+    kegiatan_fokus = kegiatan(tgl_fokus)
+    # Malam hari: sesi hari ini yang belum dicentang tetap ditampilkan supaya bisa dicentang
+    sisa_hari_ini = []
+    if fokus:
+        sisa_hari_ini = [b for b in kegiatan(hari_ini) if b["tipe"] == "sesi" and not b["selesai"]]
     return {
         "nama": profil.nama if profil else "Mahasiswa",
         "catatan": catatan,
         "sudah_checkin": bool(catatan and (catatan.tidur is not None or catatan.stres is not None or catatan.cerita)),
         "saran": layanan_insight.rekomendasi_hari_ini(catatan)[0],
         "prakiraan": prakiraan,
+        "fokus": fokus,
         "peringatan": rencana.peringatan(kartu, prakiraan, hari_ini),
-        "kegiatan": rencana.data_minggu(senin, jadwal)["hari"][hari_ini.weekday()]["kegiatan"],
+        "kegiatan": kegiatan_fokus,
+        "sisa_hari_ini": sisa_hari_ini,
     }
 
 
@@ -101,14 +122,19 @@ def insight():
     tab = "riwayat" if request.args.get("tab") == "riwayat" else "pola"
     if tab == "riwayat":
         return render_template("insight.html", tab=tab, riwayat=layanan_insight.riwayat_checkin())
+    model = prediksi.ambil_model()
+    pemicu = layanan_insight.statistik_pemicu()
+    if pemicu.get("ada"):
+        pemicu = {**pemicu, "pemicu": layanan_insight.ringkas_pemicu(pemicu["pemicu"])}
     return render_template(
         "insight.html",
         tab=tab,
         tren=layanan_insight.data_dashboard(7)["tren"],
         kebiasaan=layanan_insight.kebiasaan_persiapan(),
-        model=prediksi.ambil_model(),
+        model=model,
+        poin_model=prediksi.poin_insight(model["koefisien"]) if model else [],
         minimal_model=prediksi.MIN_HARI_REGRESI,
-        pemicu=layanan_insight.statistik_pemicu(),
+        pemicu=pemicu,
         sweet=layanan_insight.sweet_spot(),
     )
 

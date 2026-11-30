@@ -105,4 +105,11 @@
     document.getElementById("toast-tutup").addEventListener("click", tutupToast);
     window.tampilkanToast(toast.dataset.awal);
   }
+
+  // Menu ⋯ (<details class="menu-lain">) tertutup setelah memilih item atau klik di luar
+  document.addEventListener("click", function (e) {
+    document.querySelectorAll("details.menu-lain[open]").forEach(function (menu) {
+      if (!menu.contains(e.target) || e.target.closest(".menu-lain-isi button")) menu.open = false;
+    });
+  });
 })();

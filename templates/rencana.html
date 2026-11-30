@@ -9,24 +9,21 @@
 {% macro blok(b) %}
   {% if b.tipe == 'kuliah' %}
     <button type="button" class="blok blok-kuliah {{ 'lewat' if b.lewat }} {{ 'blok-agenda dl-' ~ b.agenda.warna if b.agenda }}"
-            style="top: {{ b.top }}px; height: {{ b.tinggi }}px"
+            style="top: {{ b.top }}px; height: {{ b.tinggi }}px" title="{{ b.label }}, {{ b.sub }}"
             {% if b.agenda %}data-dl="{{ b.agenda.id }}"{% endif %}
             data-jadwal-id="{{ b.id }}" data-jadwal='{{ b.form|tojson }}'
             aria-label="Kuliah {{ b.label }} {{ b.sub }}{{ ', sudah lewat' if b.lewat }}{{ ', ' ~ b.agenda.kata ~ ' ' ~ b.agenda.judul if b.agenda }}. Edit jadwal">
       {% if b.agenda %}<span class="blok-bendera"><i class="ti ti-flag" aria-hidden="true"></i>{{ b.agenda.kata }}</span>{% endif %}
-      <strong>{{ b.label }}</strong>
+      <strong class="judul-blok">{{ b.label }}</strong>
       <span class="blok-sub">{{ b.sub }}</span>
     </button>
   {% elif b.tipe == 'sesi' %}
-    <button type="button" class="blok blok-sesi dl-{{ b.warna }} {{ 'selesai' if b.selesai }}"
-            style="top: {{ b.top }}px; height: {{ b.tinggi }}px" data-dl="{{ b.deadline_id }}"
+    <button type="button" class="blok blok-sesi dl-{{ b.warna }} {{ 'selesai' if b.selesai }} {{ 'pendek' if b.pendek }}"
+            style="top: {{ b.top }}px; height: {{ b.tinggi }}px" data-dl="{{ b.deadline_id }}" title="{{ b.label }}, {{ b.sub }}"
             data-sesi='{{ {"id": b.id, "label": b.label, "judul": b.judul_deadline, "sub": b.sub, "tanggal": b.tanggal,
                            "jam": b.mulai.strftime("%H:%M"), "selesai": b.selesai, "dikunci": b.dikunci}|tojson }}'
             aria-label="{{ b.label }}, {{ b.sub }}{{ ', selesai' if b.selesai }}{{ ', dikunci' if b.dikunci }}">
-      <strong>
-        {% if b.selesai %}<i class="ti ti-check" aria-hidden="true"></i>{% elif b.dikunci %}<i class="ti ti-lock" aria-hidden="true"></i>{% endif %}
-        {{ b.label }}
-      </strong>
+      <strong class="judul-blok">{% if b.selesai %}<i class="ti ti-check" aria-hidden="true"></i> {% elif b.dikunci %}<i class="ti ti-lock" aria-hidden="true"></i> {% endif %}{{ b.label_pendek if b.pendek else b.label }}</strong>
       <span class="blok-sub">{{ b.sub }}</span>
     </button>
   {% else %}
@@ -51,39 +48,24 @@
     {% if not minggu_ini %}<a class="tautan-kecil" href="{{ url_for('rencana.halaman') }}">Ke minggu ini</a>{% endif %}
   </div>
   <div class="aksi-rencana">
-    <form method="post" action="{{ url_for('rencana.susun') }}" class="hanya-laptop">
-      <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
-      <button type="submit"><i class="ti ti-refresh ikon" aria-hidden="true"></i>Susun ulang</button>
-    </form>
     <button type="button" data-buka-dialog="dialog-impor" aria-label="Impor jadwal">
       <i class="ti ti-upload ikon" aria-hidden="true"></i><span class="hanya-laptop">Impor jadwal</span>
     </button>
     <button type="button" class="tombol-utama hanya-laptop" data-deadline-baru>
       <i class="ti ti-plus ikon" aria-hidden="true"></i>Deadline
     </button>
-    <form method="post" action="{{ url_for('rencana.susun') }}" class="hanya-hp">
-      <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
-      <button type="submit" aria-label="Susun ulang rencana"><i class="ti ti-refresh ikon" aria-hidden="true"></i></button>
-    </form>
+    <details class="menu-lain">
+      <summary aria-label="Menu lain"><i class="ti ti-dots ikon" aria-hidden="true"></i></summary>
+      <div class="menu-lain-isi">
+        <form method="post" action="{{ url_for('rencana.susun') }}">
+          <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
+          <button type="submit"><i class="ti ti-refresh ikon" aria-hidden="true"></i>Susun ulang</button>
+        </form>
+        <button type="button" data-buka-dialog="dialog-kelola"><i class="ti ti-calendar-cog ikon" aria-hidden="true"></i>Kelola jadwal kuliah</button>
+      </div>
+    </details>
   </div>
 </header>
-
-{# ---------------- Jadwal kuliah yang dipakai ---------------- #}
-{% if semua_semester %}
-  <div class="pilih-jadwal">
-    <form method="post" action="{{ url_for('rencana.jadwal_aktifkan') }}">
-      <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
-      <label for="jadwal-dipakai">Jadwal kuliah</label>
-      <select id="jadwal-dipakai" name="nama" data-kirim-otomatis>
-        {% for s in semua_semester %}
-          <option value="{{ s or '' }}" {{ 'selected' if s == semester_aktif }}>{{ s or 'Tanpa nama' }}</option>
-        {% endfor %}
-      </select>
-      <noscript><button type="submit">Pakai</button></noscript>
-    </form>
-    <button type="button" class="tombol-teks" data-buka-dialog="dialog-kelola"><i class="ti ti-settings ikon" aria-hidden="true"></i>Kelola</button>
-  </div>
-{% endif %}
 
 {# ---------------- Peringatan ---------------- #}
 {% for p in peringatan[:3] %}
@@ -112,11 +94,12 @@
               <span class="dl-batang" role="progressbar" aria-valuenow="{{ d.progres }}" aria-valuemin="0" aria-valuemax="100" aria-label="Progres"><span style="width: {{ d.progres }}%"></span></span>
               <span>{{ d.progres }}%</span>
             </span>
-            <span class="dl-status">
-              <span class="status-{{ d.status.kode }}">{{ d.status.kata }}</span>
-              <span>{{ d.status.keterangan }}</span>
-            </span>
+            <span class="dl-status"><span class="status-{{ d.status.kode }}">{{ d.status.kata }}</span></span>
           </button>
+          <p class="dl-berikut">
+            {% if d.berikutnya.atur %}<a href="{{ url_for('profil.profil') }}#jam-belajar">{{ d.berikutnya.teks }}</a>
+            {% else %}{{ d.berikutnya.teks }}{% endif %}
+          </p>
           <button type="button" class="tombol-ikon dl-edit" data-deadline='{{ dict(d.form, id=d.id)|tojson }}' aria-label="Edit {{ d.judul }}">
             <i class="ti ti-pencil" aria-hidden="true"></i>
           </button>
@@ -139,7 +122,6 @@
     <div class="papan-alat hanya-laptop">
       <div class="legenda-papan" aria-hidden="true">
         <span><i class="l-kuliah"></i>Kuliah</span>
-        <span><i class="l-lewat"></i>Kuliah lewat</span>
         <span><i class="l-agenda dl-0"></i>Agenda di kelas</span>
         <span><i class="l-sesi dl-0"></i>Sesi persiapan</span>
         <span><i class="l-tenggat"></i>Tenggat kumpul</span>
@@ -263,6 +245,32 @@
 {% include "_dialog_deadline.html" %}
 {% include "_dialog_impor.html" %}
 {% include "_dialog_kelola.html" %}
+
+{# ---------------- Jam nyata saat deadline ditandai selesai ---------------- #}
+<dialog class="lembar" id="dialog-jam-nyata" aria-labelledby="judul-jam-nyata">
+  <div class="lembar-pegangan" aria-hidden="true"></div>
+  <div class="lembar-isi">
+    <div class="lembar-kepala">
+      <h2 class="judul-kartu" id="judul-jam-nyata">Selesai, mantap!</h2>
+      <button type="button" class="tombol-ikon" data-tutup-dialog aria-label="Tutup"><i class="ti ti-x ikon" aria-hidden="true"></i></button>
+    </div>
+    <form method="post" id="form-jam-nyata">
+      <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
+      <label for="isian-jam-nyata">Total kira-kira berapa jam kamu mengerjakan ini?</label>
+      <div class="pengatur">
+        <button type="button" data-geser-nyata="-0.5" aria-label="Kurangi setengah jam">−</button>
+        <input type="number" id="isian-jam-nyata" name="jam_nyata" min="0.5" max="100" step="0.5" inputmode="decimal">
+        <span>jam</span>
+        <button type="button" data-geser-nyata="0.5" aria-label="Tambah setengah jam">+</button>
+      </div>
+      <p class="catatan-kecil">Termasuk yang dikerjakan di luar sesi. Angka ini dipakai untuk menyarankan waktu persiapan berikutnya.</p>
+      <div class="aksi-form">
+        <button type="submit" class="tombol-utama">Simpan</button>
+        <button type="submit" name="lewati" value="1" formnovalidate>Lewati</button>
+      </div>
+    </form>
+  </div>
+</dialog>
 
 {# ---------------- Edit jadwal kuliah ---------------- #}
 {% set gagal_jadwal = dialog and dialog.nama == 'jadwal' %}

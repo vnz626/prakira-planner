@@ -21,8 +21,5 @@ ortools>=9.12
 # LLM (Groq, format OpenAI-compatible)
 openai>=1.40
 
-# Bot Telegram
-python-telegram-bot[job-queue]>=21.0
-
 # Impor jadwal dari file .ics
 icalendar>=5.0

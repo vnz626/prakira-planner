@@ -6,11 +6,13 @@ supaya fitur login/multi-user mudah ditambahkan nanti.
 """
 
 import sqlite3
-from datetime import datetime, time
+from datetime import time
 
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
+
+from services.waktu import sekarang as sekarang_wib
 
 db = SQLAlchemy()
 
@@ -68,7 +70,7 @@ class CatatanHarian(db.Model):
     sentimen = db.Column(db.Float)  # skor -1 sampai 1
     pemicu = db.Column(db.String(200))  # daftar pemicu, dipisah koma
     updated_at = db.Column(
-        db.DateTime, nullable=False, default=datetime.now, onupdate=datetime.now
+        db.DateTime, nullable=False, default=sekarang_wib, onupdate=sekarang_wib
     )
 
     def __repr__(self):
@@ -84,7 +86,7 @@ class ChatHistory(db.Model):
     balasan = db.Column(db.Text)  # balasan bot
     jenis = db.Column(db.String(20))  # catat, tanya, saran, atau ngobrol
     sumber = db.Column(db.String(10), nullable=False, default="web")  # web atau telegram
-    waktu = db.Column(db.DateTime, nullable=False, default=datetime.now)
+    waktu = db.Column(db.DateTime, nullable=False, default=sekarang_wib)
 
     def __repr__(self):
         return f"<ChatHistory {self.id} {self.sumber}/{self.jenis}>"
@@ -107,6 +109,7 @@ class Deadline(db.Model):
     jam = db.Column(db.Time)  # jam tenggat (kelas: jam mulai kuliah)
     estimasi_jam = db.Column(db.Float, nullable=False, default=6.0, server_default="6.0")
     progres = db.Column(db.Integer, nullable=False, default=0, server_default="0")  # 0-100
+    jam_nyata = db.Column(db.Float)  # total jam pengerjaan menurut pengguna saat ditandai selesai
 
     jadwal = db.relationship("JadwalKuliah")
     sesi = db.relationship("SesiPersiapan", back_populates="deadline",
@@ -170,4 +173,4 @@ class ModelPersonal(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("profil.id"), primary_key=True)
     versi = db.Column(db.String(120), nullable=False)  # penanda versi data latih
     data = db.Column(db.Text, nullable=False)  # JSON: koefisien, rata-rata fitur, evaluasi
-    dilatih_pada = db.Column(db.DateTime, nullable=False, default=datetime.now)
+    dilatih_pada = db.Column(db.DateTime, nullable=False, default=sekarang_wib)

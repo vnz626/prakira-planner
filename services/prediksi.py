@@ -116,6 +116,19 @@ SATUAN = {
 }
 
 
+def poin_insight(koef, maks=3):
+    """Pengaruh terbesar sebagai poin {"frasa", "arah" ("naik"/"turun"), "angka"} untuk tampilan berikon."""
+    efek = {f: koef[f] * SATUAN[f][0] for f in FITUR}
+    hasil = []
+    for f in sorted(efek, key=lambda f: -abs(efek[f])):
+        if abs(efek[f]) < 0.05:
+            continue
+        frasa = SATUAN[f][1]
+        hasil.append({"frasa": frasa[0].upper() + frasa[1:], "arah": "naik" if efek[f] > 0 else "turun",
+                      "angka": angka(abs(efek[f]))})
+    return hasil[:maks]
+
+
 def kalimat_insight(koef):
     efek = {f: koef[f] * SATUAN[f][0] for f in FITUR}
     hasil = []

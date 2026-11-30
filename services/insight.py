@@ -292,6 +292,30 @@ def sweet_spot(user_id=DEFAULT_USER_ID):
 # Kebiasaan persiapan dan riwayat check-in
 # ---------------------------------------------------------------------------
 
+MAKS_WARNA_PEMICU = 5
+
+
+def ringkas_pemicu(daftar, maks=MAKS_WARNA_PEMICU):
+    """Untuk donut: maksimal `maks` potongan; sisanya digabung ke "lainnya".
+
+    Rata-rata stres gabungan diboboti jumlah kemunculan (perkiraan, karena satu hari bisa punya
+    beberapa pemicu).
+    """
+    if len(daftar) <= maks:
+        return daftar
+    utama = [d for d in daftar if d["pemicu"] != "lainnya"][: maks - 1]
+    sisa = [d for d in daftar if d not in utama]
+    berstres = [d for d in sisa if d["rata_stres"] is not None]
+    bobot = sum(d["jumlah"] for d in berstres)
+    gabung = {
+        "pemicu": "lainnya",
+        "jumlah": sum(d["jumlah"] for d in sisa),
+        "porsi": round(sum(d["porsi"] for d in sisa), 1),
+        "rata_stres": round(sum(d["rata_stres"] * d["jumlah"] for d in berstres) / bobot, 1) if bobot else None,
+    }
+    return utama + [gabung]
+
+
 def kebiasaan_persiapan(user_id=DEFAULT_USER_ID):
     """Persentase sesi yang diselesaikan, serta perkiraan vs waktu nyata per jenis deadline."""
     sesi = SesiPersiapan.query.filter(SesiPersiapan.user_id == user_id,

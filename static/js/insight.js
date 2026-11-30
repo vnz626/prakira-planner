@@ -112,14 +112,16 @@
   function gambarTren() {
     if (!kanvasTren || !adaChart || !tren) return;
     const teks = token("--teks-pendukung"), garis = token("--garis");
-    const seri = (label, data, nama) => ({ label, data, borderColor: token(nama), backgroundColor: token(nama),
-      tension: 0.35, spanGaps: true, pointRadius: 3, borderWidth: 2 });
+    // Tidur (0-12 jam, sumbu kiri) dan stres (1-10, sumbu kanan) punya skala sendiri supaya jujur
+    const seri = (label, data, nama, sumbu) => ({ label, data, yAxisID: sumbu, borderColor: token(nama),
+      backgroundColor: token(nama), tension: 0.35, spanGaps: true, pointRadius: 0, pointHoverRadius: 4,
+      pointHitRadius: 12, borderWidth: 2 });
     if (grafik.tren) grafik.tren.destroy();
     grafik.tren = new Chart(kanvasTren, {
       type: "line",
       data: {
         labels: tren.tanggal.map((iso) => { const t = new Date(iso + "T00:00:00"); return `${t.getDate()}/${t.getMonth() + 1}`; }),
-        datasets: [seri("Tidur (jam)", tren.tidur, "--aksen"), seri("Stres (1-10)", tren.stres, "--hujan")],
+        datasets: [seri("Tidur (jam)", tren.tidur, "--aksen", "tidur"), seri("Stres (1-10)", tren.stres, "--hujan", "stres")],
       },
       options: {
         responsive: true,
@@ -132,7 +134,12 @@
         },
         scales: {
           x: { grid: { display: false }, border: { color: garis }, ticks: { color: teks, maxTicksLimit: 8, font: { family: "Plus Jakarta Sans" } } },
-          y: { min: 0, max: 12, grid: { color: garis }, border: { display: false }, ticks: { color: teks, stepSize: 2, font: { family: "Plus Jakarta Sans" } } },
+          tidur: { position: "left", min: 0, max: 12, grid: { color: garis }, border: { display: false },
+                   title: { display: true, text: "Tidur (jam)", color: teks },
+                   ticks: { color: teks, stepSize: 2, font: { family: "Plus Jakarta Sans" } } },
+          stres: { position: "right", min: 1, max: 10, grid: { display: false }, border: { display: false },
+                   title: { display: true, text: "Stres", color: teks },
+                   ticks: { color: teks, stepSize: 3, font: { family: "Plus Jakarta Sans" } } },
         },
       },
     });

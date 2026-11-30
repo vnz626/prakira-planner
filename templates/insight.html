@@ -40,6 +40,7 @@
     <p class="kalimat-insight">{{ kebiasaan.persen }}% sesi persiapan kamu selesaikan ({{ kebiasaan.selesai }} dari {{ kebiasaan.selesai + kebiasaan.terlewat }}).</p>
   {% else %}
     <p class="teks-pendukung">Centang sesi persiapan di Beranda atau Rencana, nanti persentasenya muncul di sini.</p>
+    <a class="tombol" href="{{ url_for('rencana.halaman') }}"><i class="ti ti-calendar-event ikon" aria-hidden="true"></i>Buka Rencana</a>
   {% endif %}
   {% if kebiasaan.jenis %}
     <table class="tabel-ringkas">
@@ -58,7 +59,16 @@
 <section class="kartu" aria-labelledby="judul-model">
   <h2 class="judul-kartu" id="judul-model">Pola stresmu</h2>
   {% if model %}
-    {% if model.insight %}<ul class="daftar-insight">{% for k in model.insight[:3] %}<li>{{ k }}</li>{% endfor %}</ul>{% endif %}
+    {% if poin_model %}
+      <ul class="daftar-pola">
+        {% for k in poin_model %}
+          <li class="pola-{{ k.arah }}">
+            <i class="ti {{ 'ti-trending-up' if k.arah == 'naik' else 'ti-trending-down' }}" aria-hidden="true"></i>
+            <span>{{ k.frasa }} {{ 'menaikkan' if k.arah == 'naik' else 'menurunkan' }} stres <b>{{ k.angka }} poin</b>.</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
     <details class="terlipat">
       <summary>Seberapa akurat? <i class="ti ti-chevron-down ikon" aria-hidden="true"></i></summary>
       <p class="teks-pendukung">Regresi linear dari {{ model.jumlah_data }} hari check-in.
@@ -85,7 +95,7 @@
       </div>
       <ul class="daftar-pemicu" id="daftar-pemicu">
         {% for p in pemicu.pemicu %}
-          <li class="warna-pemicu-{{ loop.index0 % 6 }}" data-pemicu="{{ p.pemicu }}" data-porsi="{{ p.porsi }}">
+          <li class="warna-pemicu-{{ loop.index0 }}" data-pemicu="{{ p.pemicu }}" data-porsi="{{ p.porsi }}">
             <span class="titik-warna" aria-hidden="true"></span>
             <span class="nama-pemicu">{{ p.pemicu|capitalize }}</span>
             <span class="porsi-pemicu">{{ angka(p.porsi) }}%</span>
