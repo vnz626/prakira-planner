@@ -4,16 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}Prakira{% endblock %} · Prakira</title>
-  <meta name="theme-color" content="#F4F8FC" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#071A2B" media="(prefers-color-scheme: dark)">
-
-  {# Terapkan tema pilihan sebelum halaman digambar, supaya tidak berkedip #}
-  <script>
-    try {
-      var tema = localStorage.getItem("prakira-tema");
-      if (tema === "light" || tema === "dark") document.documentElement.setAttribute("data-theme", tema);
-    } catch (e) {}
-  </script>
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#EAF2FB">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,6 +16,7 @@
   {% block head %}{% endblock %}
 </head>
 <body>
+{% set wadah_toast = namespace(teks="") %}
 {# Menu aktif mengikuti halaman induknya: form riwayat -> Insight #}
 {% set nav_ep = request.endpoint or '' %}
 {% if nav_ep == 'main.dashboard' %}{% set nav_aktif = 'beranda' %}
@@ -51,11 +44,6 @@
         </a>
       {% endfor %}
     </nav>
-    <div class="sidebar-bawah">
-      <button type="button" class="tombol-teks" data-ganti-tema>
-        <i class="ti ti-moon ikon" aria-hidden="true" data-ikon-tema></i><span data-label-tema>Mode gelap</span>
-      </button>
-    </div>
   </aside>
 
   <div class="konten">
@@ -64,14 +52,13 @@
       <a class="merek" href="{{ url_for('main.dashboard') }}" aria-label="Prakira, ke Beranda">
         <span class="merek-sk">Pra</span>kira
       </a>
-      <button type="button" class="tombol-ikon" data-ganti-tema aria-label="Ganti mode gelap atau terang">
-        <i class="ti ti-moon ikon" aria-hidden="true" data-ikon-tema></i>
-      </button>
     </header>
 
     <main class="halaman {% block kelas_halaman %}{% endblock %}" id="konten-utama">
-      {# Pesan sukses / error dari flash() #}
-      {% with pesan = get_flashed_messages(with_categories=true) %}
+      {# Pesan sukses / error dari flash(); kategori "toast" ditampilkan melayang di bawah #}
+      {% with semua = get_flashed_messages(with_categories=true) %}
+        {% set pesan = semua|rejectattr('0', 'equalto', 'toast')|list %}
+        {% set wadah_toast.teks = semua|selectattr('0', 'equalto', 'toast')|map(attribute='1')|join(' ') %}
         {% if pesan %}
           <ul class="daftar-pesan" role="status">
             {% for kategori, isi in pesan %}
@@ -104,7 +91,14 @@
   </nav>
 </div>
 
-<script src="{{ url_for('static', filename='js/tema.js') }}"></script>
+{# Wadah toast selalu ada supaya isinya diumumkan pembaca layar saat berubah #}
+<div class="toast-wadah" role="status">
+  <div class="toast-kartu" id="toast" data-awal="{{ wadah_toast.teks }}" hidden>
+    <span id="toast-teks"></span>
+    <button type="button" class="tombol-ikon" id="toast-tutup" aria-label="Tutup pemberitahuan"><i class="ti ti-x ikon" aria-hidden="true"></i></button>
+  </div>
+</div>
+
 <script src="{{ url_for('static', filename='js/ui.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>

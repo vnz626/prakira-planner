@@ -44,7 +44,7 @@ Prakiraan dan rencana langsung muncul begitu jadwal dan deadline diisi. Data riw
 Skor beban dihitung berbasis aturan, sehingga setiap angka bisa ditelusuri asalnya:
 
 ```text
-skor = jam_kuliah + jam_persiapan + 1,0 × kuliah_pagi + 1,0 × agenda_kelas + 0,5 × tekanan_deadline
+skor = 0,6 × jam_kuliah + 0,8 × jam_persiapan + 1,0 × kuliah_pagi + 1,0 × agenda_kelas + 0,5 × tekanan_deadline
        (dibatasi 0–10)
 ```
 
@@ -62,7 +62,7 @@ Setiap hari dilengkapi penyebab bebannya. Hari **Badai** dalam tiga hari ke depa
 - Penyusunan memakai **Constraint Programming (Google OR-Tools CP-SAT)**, dengan metode *greedy* sebagai cadangan dan pembanding.
 - Agenda di kelas (presentasi, kuis, ujian) dipilih per pertemuan mata kuliah dan persiapannya selesai paling lambat H-1. Tugas yang dikumpulkan selesai paling lambat 1 jam sebelum tenggat.
 - Saran jam persiapan berasal dari patokan jenis dan bobot, lalu dikoreksi dari waktu yang benar-benar dipakai.
-- Sesi bisa digeser (*drag and drop*), dikunci, dan dicentang selesai. Rencana disusun ulang saat data berubah.
+- Sesi bisa digeser (*drag and drop*), dikunci, dan dicentang selesai. Rencana disusun ulang saat jadwal, deadline, atau pengaturan belajar berubah dan setelah sesi digeser; centang dan progres hanya menyusun ulang kalau sisa kerja berubah 30 menit atau lebih.
 - Setiap deadline diberi status **Aman**, **Mepet**, atau **Kurang waktu**.
 
 <details>
@@ -75,7 +75,8 @@ Setiap hari dilengkapi penyebab bebannya. Hari **Badai** dalam tiga hari ke depa
 | Ukuran sesi | 60–120 menit; 30 menit hanya untuk sisa terakhir |
 | Kapasitas harian | `maks_jam_belajar − 0,5 × jam_kuliah`, minimal 0,5 jam |
 | Hari diprediksi berat | Stres prediksi 7 atau lebih: kapasitas dikurangi 30% |
-| Slot waktu | Di dalam jendela jam belajar, tidak menabrak kuliah (jeda 30 menit) atau sesi lain |
+| Slot waktu | Di dalam jendela jam belajar, tidak menabrak kuliah (jeda 30 menit sesudahnya) |
+| Jeda antar sesi | Minimal 30 menit; hanya pemindahan manual yang boleh berdempetan |
 | Hari libur | Hanya diisi kalau tidak ada cara lain |
 | Sesi tetap | Sesi yang dikunci atau sudah selesai tidak pernah dipindah |
 | Sesi terlewat | Waktunya dikembalikan ke sisa kerja lalu dijadwalkan ulang |
@@ -105,7 +106,7 @@ Tren tidur dan stres, kebiasaan menyelesaikan sesi persiapan, perbandingan perki
 
 ## Tampilan
 
-Antarmuka mendukung mode terang dan gelap, serta menyesuaikan layar laptop dan ponsel. Semua gambar memakai data contoh dari `seed.py`.
+Antarmuka memakai satu tema terang dan menyesuaikan layar laptop dan ponsel. Semua gambar memakai data contoh dari `seed.py`.
 
 | Beranda | Insight |
 | :---: | :---: |
@@ -144,10 +145,10 @@ Perintah `flask bandingkan-penjadwal` menjalankan kedua metode pada masalah yang
 
 | Metrik | Tanpa rencana | Greedy | CP-SAT |
 | --- | ---: | ---: | ---: |
-| Skor hari terberat (tanpa batas atas) | 14,5 | 10,5 | 10,5 |
-| Jumlah hari Badai | 4 | 2 | 2 |
+| Skor hari terberat (tanpa batas atas) | 10,2 | 7,0 | 7,0 |
+| Jumlah hari Badai | 3 | 0 | 0 |
 | Jarak rata-rata sesi terakhir ke tenggat (hari) | 1,0 | 3,0 | 3,7 |
-| Waktu komputasi | – | < 1 ms | 33 ms |
+| Waktu komputasi | – | < 1 ms | 27 ms |
 
 "Tanpa rencana" mengandaikan semua pekerjaan dikerjakan pada H-1. Pada kasus ini CP-SAT dan greedy menghasilkan beban puncak yang sama, sedangkan CP-SAT menyelesaikan persiapan lebih awal. Hasil bergantung pada data dan tanggal saat perintah dijalankan.
 
@@ -242,6 +243,7 @@ python seed.py
 | `flask db migrate -m "keterangan"` | Membuat berkas migrasi setelah `models.py` berubah |
 | `flask db upgrade` | Menerapkan migrasi ke database |
 | `flask bandingkan-penjadwal` | Mencetak perbandingan greedy dan CP-SAT |
+| `flask sebaran-cuaca` | Mencetak sebaran kategori cuaca 28 hari ke depan |
 | `flask hitung-sentimen` | Menghitung ulang skor sentimen semua cerita |
 
 ## Struktur proyek

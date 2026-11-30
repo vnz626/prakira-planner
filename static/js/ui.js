@@ -89,4 +89,20 @@
     const semua = kotak.every(function (k) { return k.checked; });
     kotak.forEach(function (k) { k.checked = !semua; });
   });
+
+  // Toast hasil aksi: muncul di bawah tengah, hilang setelah 4 detik, bisa ditutup
+  const toast = document.getElementById("toast");
+  let timerToast = null;
+  const tutupToast = function () { toast.hidden = true; };
+  window.tampilkanToast = function (teks) {
+    if (!toast || !teks) return;
+    document.getElementById("toast-teks").textContent = teks;
+    toast.hidden = false;
+    clearTimeout(timerToast);
+    timerToast = setTimeout(tutupToast, 4000);
+  };
+  if (toast) {
+    document.getElementById("toast-tutup").addEventListener("click", tutupToast);
+    window.tampilkanToast(toast.dataset.awal);
+  }
 })();

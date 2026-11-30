@@ -151,7 +151,4 @@
 
   function gambarSemua() { gambarTren(); gambarPemicu(); gambarSweet(); }
   gambarSemua();
-  // Warna grafik ikut berganti saat tema berubah
-  new MutationObserver(gambarSemua).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", gambarSemua);
 })();

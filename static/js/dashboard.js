@@ -117,6 +117,7 @@
     try {
       const data = await kirim(url, { selesai: !sudah }, "PATCH");
       pesanSesi.textContent = `${sudah ? "Centang dibatalkan." : "Sesi selesai."} Progres sekarang ${data.progres}%.`;
+      window.tampilkanToast(data.pemberitahuan);
       await segarkan(await (await fetch(document.getElementById("tautan-prakiraan").dataset.url)).json());
     } catch (err) {
       pesanSesi.textContent = pesanGagal(err);
@@ -149,7 +150,8 @@
             const data = await kirim(kotakKonfirmasi.dataset.url,
               { deadline_id: k.deadline_id, menit: item.menit, persen: item.persen });
             kartu.remove();
-            katakan(data.balasan);
+            katakan([data.balasan, data.pemberitahuan].filter(Boolean).join(" "));
+            window.tampilkanToast(data.pemberitahuan);
             await segarkan(data.prakiraan);
           } catch (err) {
             katakan(pesanGagal(err));
@@ -195,7 +197,9 @@
     katakan("Sebentar ya...");
     try {
       const data = await kirim(form.dataset.url, { tidur, stres, cerita });
-      katakan(data.balasan);
+      // Dialog masih terbuka (toast tertutup latarnya), jadi pemberitahuannya ikut ditulis di balasan
+      katakan([data.balasan, data.pemberitahuan].filter(Boolean).join(" "));
+      window.tampilkanToast(data.pemberitahuan);
       tampilkanKonfirmasi(data.konfirmasi);
       input.value = "";
       tidur = stres = null;

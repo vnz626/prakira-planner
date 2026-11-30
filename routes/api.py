@@ -67,7 +67,10 @@ def saran_estimasi():
 
 @api_bp.route("/sesi/<int:id>", methods=["PATCH"])
 def ubah_sesi(id):
-    """Mengubah satu sesi persiapan lalu menyusun ulang rencana.
+    """Mengubah satu sesi persiapan.
+
+    Rencana disusun ulang setelah pemindahan. Setelah centang hanya kalau sisa kerja deadline itu
+    berubah >= 30 menit dari yang terjadwal, dan tidak pernah setelah mengunci/membuka kunci.
 
     Body (pilih yang perlu):
       {"tanggal": "2026-12-05", "jam_mulai": "09:00"}  pindah (sekaligus mengunci)
@@ -78,8 +81,11 @@ def ubah_sesi(id):
     if sesi is None:
         return jsonify({"error": "Sesi tidak ditemukan. Muat ulang halaman."}), 404
     data = request.get_json(silent=True) or {}
+    aksi = None
+    sebelum = penjadwal.potret_selisih([sesi.deadline])
     try:
         if "tanggal" in data or "jam_mulai" in data:
+            aksi = "pindah"
             try:
                 tanggal = datetime.strptime(str(data.get("tanggal")), "%Y-%m-%d").date()
                 mulai = datetime.strptime(str(data.get("jam_mulai")), "%H:%M").time()
@@ -87,6 +93,7 @@ def ubah_sesi(id):
                 raise penjadwal.SesiError("Tanggal atau jam tidak valid.")
             penjadwal.pindahkan(sesi, tanggal, mulai)
         elif "selesai" in data:
+            aksi = "centang"
             if data["selesai"]:
                 menit = data.get("menit")
                 if menit is not None and not isinstance(menit, int):
@@ -104,9 +111,14 @@ def ubah_sesi(id):
         db.session.rollback()
         return jsonify({"error": str(e)}), 400
     db.session.commit()
-    progres = sesi.deadline.progres
-    penjadwal.susun_rencana()
-    return jsonify({"ok": True, "progres": progres})
+    progres_baru = sesi.deadline.progres
+    dipindah = 0
+    if aksi == "pindah":
+        dipindah = penjadwal.susun_rencana()["dipindah"]
+    elif aksi == "centang":
+        dipindah = penjadwal.susun_ulang_jika_perlu(sebelum)
+    return jsonify({"ok": True, "progres": progres_baru, "dipindah": dipindah,
+                    "pemberitahuan": penjadwal.pesan_dipindah(dipindah)})
 
 
 @api_bp.route("/prakiraan")
@@ -177,11 +189,14 @@ def konfirmasi_progres():
     item = progres.validasi_item({**data, "deadline": d.judul}) if d else None
     if item is None:
         return jsonify({"error": "Progres tidak bisa dicatat. Coba check-in lagi."}), 400
+    sebelum = penjadwal.potret_selisih([d])
     progres.catat_progres(d, item["menit"], item["persen"])
     db.session.commit()
     persen = d.progres
-    penjadwal.susun_rencana()
+    dipindah = penjadwal.susun_ulang_jika_perlu(sebelum)
     return jsonify({
+        "dipindah": dipindah,
+        "pemberitahuan": penjadwal.pesan_dipindah(dipindah),
         "balasan": f"Progres {d.judul} dicatat ({progres.kalimat_tambahan(item['menit'], item['persen'])}), "
                    f"sekarang {persen}%.",
         "prakiraan": _prakiraan(),

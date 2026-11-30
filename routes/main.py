@@ -69,7 +69,9 @@ def validasi_catatan(form):
 @main_bp.route("/")
 def dashboard():
     # Beranda: peringatan, prakiraan 7 hari, kegiatan hari ini, check-in, ringkasan, tren.
-    penjadwal.susun_harian_jika_perlu()
+    hasil = penjadwal.susun_harian_jika_perlu()
+    if hasil and hasil["dipindah"]:
+        flash(penjadwal.pesan_dipindah(hasil["dipindah"]), "toast")
     return render_template("dashboard.html", **data_beranda())
 
 

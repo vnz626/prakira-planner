@@ -21,7 +21,7 @@ from sklearn.metrics import mean_absolute_error, r2_score
 from models import DEFAULT_USER_ID, CatatanHarian, Deadline, ModelPersonal, SesiPersiapan, db
 from services import jadwal as layanan_jadwal
 from services import waktu
-from services.beban import beban_deadline
+from services.beban import beban_deadline, ringkas
 
 MIN_HARI_REGRESI = 10
 PORSI_LATIH = 0.8  # split 80:20 berdasarkan urutan waktu
@@ -83,7 +83,7 @@ def data_latih(user_id=DEFAULT_USER_ID):
     for s in SesiPersiapan.query.filter_by(user_id=user_id, status="selesai"):
         persiapan[s.tanggal] = persiapan.get(s.tanggal, 0) + (s.menit_realisasi or s.menit) / 60
     # Deadline yang sudah selesai tetap dihitung: dulu ia pernah menekan
-    deadline = [(d.judul, d.tanggal, d.bobot) for d in Deadline.query.filter_by(user_id=user_id)]
+    deadline = [ringkas(d) for d in Deadline.query.filter_by(user_id=user_id)]
     df["jam_akademik"] = [k["jam_kuliah"] + persiapan.get(t, 0) for k, t in zip(kuliah, df["tanggal"])]
     df["kuliah_pagi"] = [k["kuliah_pagi"] for k in kuliah]
     df["tekanan_deadline"] = [beban_deadline(t, deadline) for t in df["tanggal"]]

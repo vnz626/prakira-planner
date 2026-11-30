@@ -43,8 +43,8 @@ def warna(deadline_id):
 
 
 def label_sesi(d):
-    """'Siapkan presentasi AI', 'Belajar UAS Basis Data'."""
-    kata = d.judul.split()
+    """'Siapkan presentasi AI', 'Belajar UAS Basis Data'. Memakai singkatan kalau diisi."""
+    kata = (d.singkatan or d.judul).split()
     if kata and kata[0].lower() in _AWALAN_KECIL:
         kata[0] = kata[0].lower()
     return f"{KATA_KERJA.get(d.jenis, 'Kerjakan')} {' '.join(kata)}"
@@ -73,7 +73,7 @@ def kartu_deadline(d, hari_ini, libur):
         "progres": d.progres, "warna": warna(d.id), "status": status,
         # Isian awal dialog edit
         "form": {
-            "judul": d.judul, "jenis": d.jenis, "bobot": d.bobot, "tempat": d.tempat,
+            "judul": d.judul, "singkatan": d.singkatan or "", "jenis": d.jenis, "bobot": d.bobot, "tempat": d.tempat,
             "jadwal_id": d.jadwal_id or "", "tanggal": d.tanggal.isoformat(),
             "jam": (d.jam or time(23, 59)).strftime("%H:%M"),
             "estimasi_jam": d.estimasi_jam, "progres": d.progres, "selesai": d.selesai,

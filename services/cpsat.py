@@ -11,31 +11,36 @@ Batasan    sum_t x[d,t] + kurang[d] = sisa_blok[d]
            sum_d x[d,t] <= kapasitas_blok[t]
 Tujuan     (diminimalkan)
            1000 x kurang                       semua kerja harus masuk dulu
-           + 10 x beban_puncak                 ratakan beban
-           + 5 x kelebihan di atas skor 8      jangan membuat hari menjadi Badai
+           + 20 x beban_puncak (poin skor)     ratakan beban
+           + 10 x kelebihan di atas skor 8     jangan membuat hari menjadi Badai
            + penalti_mepet x blok              makin dekat tenggat, makin mahal
            + penalti_stres x blok              dari model stres personal (0 jika belum cukup data)
            + penalti_libur x blok              hari libur hanya kalau tidak ada cara lain
            + penalti di luar horizon x blok    cicil dari sekarang
-           + sedikit penalti per sesi (lebih suka sedikit sesi panjang) dan bonus kecil untuk
-             pasangan (deadline, hari) yang sudah ada, supaya rencana tidak berpindah-pindah
+           + sedikit penalti per sesi (lebih suka sedikit sesi panjang)
+
+Hasilnya tidak bergantung pada rencana sebelumnya: masukan yang sama selalu menghasilkan
+rencana yang sama, sehingga menyusun ulang tanpa perubahan tidak memindahkan apa pun.
+(Dulu ada bonus untuk pasangan deadline-hari lama, tetapi karena penempatan jam bisa berbeda
+dari jawaban solver, bonus itu membuat rencana bolak-balik di antara dua susunan.)
 """
 
 import copy
 import math
 
-from services import penjadwal
+from services import beban, penjadwal
 
 BATAS_DETIK = 2.0
-SKALA = 10  # semua bobot dikalikan ini supaya bonus kestabilan tetap bilangan bulat kecil
+SKALA = 10  # semua bobot dikalikan ini supaya penalti per sesi bisa lebih kecil dari 1
 BOBOT_KURANG = 1000
-BOBOT_PUNCAK = 10
-BOBOT_BADAI = 5
+BOBOT_PUNCAK = 2  # per 0,1 poin skor
+BOBOT_BADAI = 1  # per 0,1 poin skor di atas ambang Badai
 BOBOT_LIBUR = 300
 BOBOT_LUAR_HORIZON = 2
-BLOK_BADAI = 16  # skor 8 = 16 blok setengah jam
+AMBANG_BADAI = 80  # skor 8, dalam persepuluh poin
+# Satu blok 30 menit menambah skor hari sebesar ini (persepuluh poin)
+SKOR_PER_BLOK = round(beban.BOBOT["jam_persiapan"] * penjadwal.SLOT / 60 * 10)
 PENALTI_SESI = 4  # sebelum diskalakan: 0,4 poin per sesi
-BONUS_TETAP = 2  # sebelum diskalakan: 0,2 poin
 
 
 def slot_terpanjang(hari, selesai_maks=None):
@@ -55,10 +60,9 @@ def penalti_stres(stres):
     return 0 if stres is None else max(0, round(stres - 5))
 
 
-def susun_cpsat(tugas, hari, sebelumnya=frozenset()):
+def susun_cpsat(tugas, hari):
     """Format masukan dan keluaran sama dengan penjadwal.susun_greedy. Mengubah `hari` di tempat.
 
-    `sebelumnya`: {(deadline_id, tanggal)} dari rencana yang sedang berlaku.
     Melempar RuntimeError kalau solver tidak menemukan solusi.
     """
     if not tugas:
@@ -91,26 +95,28 @@ def susun_cpsat(tugas, hari, sebelumnya=frozenset()):
             biaya = (penalti_mepet((t["akhir"] - tgl).days + 1) + penalti_stres(h.get("stres"))
                      + (BOBOT_LIBUR if h["libur"] else 0) + (0 if h["awal"] else BOBOT_LUAR_HORIZON))
             tujuan.append(SKALA * biaya * var)
-            tujuan.append((PENALTI_SESI - (BONUS_TETAP if (d, tgl) in sebelumnya else 0)) * ada)
+            tujuan.append(PENALTI_SESI * ada)
         kurang[d] = model.NewIntVar(0, sisa_blok, f"kurang_{d}")
         model.Add(sum(pilihan_hari) + kurang[d] == sisa_blok)
         # Kalau memang harus ada yang tidak muat, deadline berbobot besar didahulukan
         tujuan.append(SKALA * (BOBOT_KURANG + t.get("bobot", 0)) * kurang[d])
 
-    dasar = {tgl: int(round(h.get("skor", 0) * 2)) for tgl, h in hari.items()}
-    batas_atas = max(dasar.values(), default=0) + 48
+    dasar = {tgl: int(round(h.get("skor", 0) * 10)) for tgl, h in hari.items()}
+    batas_atas = max(dasar.values(), default=0) + 48 * SKOR_PER_BLOK
     puncak = model.NewIntVar(max(dasar.values(), default=0), batas_atas, "puncak")
     for tgl, daftar in per_hari.items():
         model.Add(sum(daftar) <= int(hari[tgl]["kapasitas"] // penjadwal.SLOT))
-        model.Add(puncak >= dasar[tgl] + sum(daftar))
+        model.Add(puncak >= dasar[tgl] + SKOR_PER_BLOK * sum(daftar))
         lebih = model.NewIntVar(0, batas_atas, f"lebih_{tgl}")
-        model.Add(lebih >= dasar[tgl] + sum(daftar) - BLOK_BADAI)
+        model.Add(lebih >= dasar[tgl] + SKOR_PER_BLOK * sum(daftar) - AMBANG_BADAI)
         tujuan.append(SKALA * BOBOT_BADAI * lebih)
     tujuan.append(SKALA * BOBOT_PUNCAK * puncak)
     model.Minimize(sum(tujuan))
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = BATAS_DETIK
+    # Batas dalam satuan kerja solver (bukan jam dinding) supaya hasilnya tetap sama di komputer sibuk
+    solver.parameters.max_deterministic_time = BATAS_DETIK
     # Satu pekerja + seed tetap: masukan yang sama menghasilkan rencana yang sama
     solver.parameters.num_workers = 1
     solver.parameters.random_seed = 7
@@ -133,7 +139,7 @@ def susun_cpsat(tugas, hari, sebelumnya=frozenset()):
                 sisa_ulang[t["id"]] = sisa_ulang.get(t["id"], 0) + durasi
                 continue
             h["kapasitas"] -= durasi
-            h["sibuk"].append((mulai, mulai + durasi))
+            h["sibuk"].append(penjadwal.sibuk_sesi(mulai, mulai + durasi))
             hasil.append({"deadline_id": t["id"], "tanggal": tgl, "mulai": mulai, "selesai": mulai + durasi,
                           "pelonggaran": h["libur"]})
 

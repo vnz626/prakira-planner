@@ -18,7 +18,10 @@
     <form method="post" id="form-deadline" action="{{ url_for('rencana.deadline_tambah') }}">
       <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
       <label>Judul
-        <input type="text" name="judul" maxlength="150" required placeholder="Presentasi Jaringan Komputer">
+        <input type="text" name="judul" maxlength="150" required placeholder="Presentasi Kecerdasan Buatan">
+      </label>
+      <label>Nama singkat (opsional)
+        <input type="text" name="singkatan" maxlength="30" placeholder="Presentasi AI">
       </label>
 
       <div class="baris-pilihan">

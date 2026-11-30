@@ -12,7 +12,7 @@ Alur untuk setiap cerita:
 import logging
 import re
 
-from models import DEFAULT_USER_ID, CatatanHarian, ChatHistory, SesiPersiapan, db
+from models import DEFAULT_USER_ID, CatatanHarian, ChatHistory, Deadline, SesiPersiapan, db
 from services import llm, penjadwal, progres
 from services.sentimen import label_sentimen, skor_sentimen
 from services import waktu
@@ -268,14 +268,15 @@ def proses_checkin(cerita="", tidur=None, stres=None, sesi_selesai=(), sumber="w
     """Menyimpan satu check-in: isian cepat (tidur, stres, centang sesi) dan/atau cerita bebas.
 
     Isian cepat selalu menang atas angka yang terbaca dari cerita.
-    Mengembalikan {"balasan", "tersimpan", "ekstraksi", "konfirmasi", "mode"} dengan mode
-    "llm", "regex", "isian", atau "aturan".
+    Mengembalikan {"balasan", "tersimpan", "ekstraksi", "konfirmasi", "mode", "dipindah",
+    "pemberitahuan"} dengan mode "llm", "regex", "isian", atau "aturan".
     """
     cerita = (cerita or "").strip()[:BATAS_PESAN]
 
-    def jawab(balasan, mode, tersimpan=None, ekstraksi=None, konfirmasi=()):
+    def jawab(balasan, mode, tersimpan=None, ekstraksi=None, konfirmasi=(), dipindah=0):
         return {"balasan": balasan, "tersimpan": tersimpan, "ekstraksi": ekstraksi,
-                "konfirmasi": list(konfirmasi), "mode": mode}
+                "konfirmasi": list(konfirmasi), "mode": mode, "dipindah": dipindah,
+                "pemberitahuan": penjadwal.pesan_dipindah(dipindah)}
 
     # Pesan krisis dijawab langsung dengan arahan bantuan dan tidak diproses LLM
     if cerita and POLA_KRISIS.search(cerita):
@@ -298,6 +299,7 @@ def proses_checkin(cerita="", tidur=None, stres=None, sesi_selesai=(), sumber="w
         mentah["stres"] = stres
 
     data, errors = validasi_ekstraksi(mentah)
+    sebelum = penjadwal.potret_selisih(Deadline.query.filter_by(user_id=user_id, selesai=False))
     dicentang = _centang_sesi(list(sesi_selesai), user_id) if sesi_selesai else []
     ada_data = (any(data.get(k) is not None for k in RENTANG) or bool(data["pemicu"]))
     if not cerita and not ada_data and not dicentang:
@@ -325,6 +327,5 @@ def proses_checkin(cerita="", tidur=None, stres=None, sesi_selesai=(), sumber="w
         balasan += " Ada progres yang perlu kamu pastikan dulu."
     if cerita:
         simpan_riwayat(cerita, balasan, sumber, user_id)
-    if diterapkan or dicentang:
-        penjadwal.susun_rencana(user_id)
-    return jawab(balasan, mode, tersimpan or None, data, konfirmasi)
+    dipindah = penjadwal.susun_ulang_jika_perlu(sebelum, user_id) if diterapkan or dicentang else 0
+    return jawab(balasan, mode, tersimpan or None, data, konfirmasi, dipindah)

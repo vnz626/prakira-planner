@@ -20,6 +20,17 @@ rencana_bp = Blueprint("rencana", __name__)
 # Helper
 # ---------------------------------------------------------------------------
 
+def kabari_geser(hasil):
+    """Toast "Rencana diperbarui, N sesi digeser." kalau penyusunan memindahkan sesi."""
+    if hasil and hasil["dipindah"]:
+        flash(penjadwal.pesan_dipindah(hasil["dipindah"]), "toast")
+    return hasil
+
+
+def susun_dan_kabari():
+    return kabari_geser(penjadwal.susun_rencana())
+
+
 def _senin(teks):
     """Hari Senin dari minggu yang diminta (?minggu=YYYY-MM-DD); default minggu ini."""
     try:
@@ -81,7 +92,7 @@ def _simpan_ke_jadwal(sesi, nama, ganti):
     simpan = layanan_jadwal.ganti_isi_jadwal if ganti else None
     ditambah, duplikat = simpan(nama, sesi) if simpan else layanan_jadwal.simpan_jadwal(sesi, nama)
     layanan_jadwal.aktifkan_jadwal(nama)
-    penjadwal.susun_rencana()
+    susun_dan_kabari()
     return ditambah, duplikat
 
 
@@ -101,12 +112,15 @@ def validasi_deadline(form, lama=None):
         raise ValidasiError("Judul wajib diisi.")
     if len(judul) > 150:
         raise ValidasiError("Judul maksimal 150 karakter.")
+    singkatan = " ".join((form.get("singkatan") or "").split()) or None
+    if singkatan and len(singkatan) > 30:
+        raise ValidasiError("Nama singkat maksimal 30 karakter.")
     jenis = form.get("jenis")
     if jenis not in estimasi.JENIS:
         raise ValidasiError("Pilih jenis deadline.")
     bobot = ambil_angka(form, "bobot", "Bobot", 1, 3, bulat=True, wajib=True)
     tempat = form.get("tempat")
-    data = {"judul": judul, "jenis": jenis, "bobot": bobot, "tempat": tempat}
+    data = {"judul": judul, "singkatan": singkatan, "jenis": jenis, "bobot": bobot, "tempat": tempat}
 
     if tempat == "kelas":
         id_teks = form.get("jadwal_id") or ""
@@ -157,7 +171,7 @@ def _terapkan_edit(item, data):
 
 def render_rencana(minggu=None, status=200, dialog=None):
     """`dialog`: {"nama": "impor"|"deadline"|"jadwal", ...} untuk membuka lagi dialog yang gagal."""
-    penjadwal.susun_harian_jika_perlu()
+    kabari_geser(penjadwal.susun_harian_jika_perlu())
     hari_ini = waktu.hari_ini()
     senin = _senin(minggu or request.values.get("minggu"))
     aktif = layanan_jadwal.semester_aktif()
@@ -209,7 +223,7 @@ def halaman():
 
 @rencana_bp.route("/rencana/susun", methods=["POST"])
 def susun():
-    hasil = penjadwal.susun_rencana()
+    hasil = susun_dan_kabari()
     if hasil["kurang"]:
         flash(f"Rencana disusun ulang. {len(hasil['kurang'])} deadline belum muat seluruhnya.", "error")
     else:
@@ -243,7 +257,7 @@ def deadline_tambah():
     item = Deadline(user_id=DEFAULT_USER_ID, **data)
     db.session.add(item)
     db.session.commit()
-    _pesan_setelah_simpan(item, penjadwal.susun_rencana())
+    _pesan_setelah_simpan(item, susun_dan_kabari())
     return _kembali()
 
 
@@ -257,7 +271,7 @@ def deadline_edit(id):
         return render_rencana(status=400, dialog={"nama": "deadline", "id": id, "form": request.form})
     _terapkan_edit(item, data)
     db.session.commit()
-    _pesan_setelah_simpan(item, penjadwal.susun_rencana())
+    _pesan_setelah_simpan(item, susun_dan_kabari())
     return _kembali()
 
 
@@ -266,7 +280,7 @@ def deadline_selesai(id):
     item = _deadline_atau_404(id)
     item.selesai = not item.selesai
     db.session.commit()
-    penjadwal.susun_rencana()
+    susun_dan_kabari()
     flash(f"'{item.judul}' " + ("ditandai selesai." if item.selesai else "dibuka lagi."), "sukses")
     return _kembali()
 
@@ -277,7 +291,7 @@ def deadline_hapus(id):
     judul = item.judul
     db.session.delete(item)  # sesi persiapannya ikut terhapus
     db.session.commit()
-    penjadwal.susun_rencana()
+    susun_dan_kabari()
     flash(f"Deadline '{judul}' dihapus.", "sukses")
     return _kembali()
 
@@ -385,7 +399,7 @@ def jadwal_edit(id):
         else:
             perlu_cek.append(d.judul)
     db.session.commit()
-    penjadwal.susun_rencana()
+    susun_dan_kabari()
     flash("Jadwal diperbarui.", "sukses")
     if perlu_cek:
         flash("Hari kuliahnya berubah, cek lagi tanggal: " + ", ".join(perlu_cek) + ".", "error")
@@ -400,7 +414,7 @@ def jadwal_hapus(id):
         d.jadwal_id = None  # deadline tetap ada di tanggal dan jam yang sama
     db.session.delete(item)
     db.session.commit()
-    penjadwal.susun_rencana()
+    susun_dan_kabari()
     flash(f"Jadwal {keterangan} dihapus.", "sukses")
     return _kembali()
 
@@ -421,7 +435,7 @@ def _jadwal_dari_form(kunci="nama"):
 def jadwal_aktifkan():
     nama = _jadwal_dari_form()
     layanan_jadwal.aktifkan_jadwal(nama)
-    penjadwal.susun_rencana()
+    susun_dan_kabari()
     flash(f"Sekarang memakai jadwal \"{nama or 'Tanpa nama'}\".", "sukses")
     return _kembali()
 
@@ -456,7 +470,7 @@ def jadwal_pisah():
         return render_rencana(status=400, dialog={"nama": "kelola"})
     jumlah = layanan_jadwal.pindahkan_baris(daftar_id, baru)
     layanan_jadwal.aktifkan_jadwal(baru)
-    penjadwal.susun_rencana()
+    susun_dan_kabari()
     flash(f"{jumlah} pertemuan dipindah ke jadwal \"{baru}\", yang sekarang dipakai.", "sukses")
     return _kembali()
 
@@ -465,7 +479,7 @@ def jadwal_pisah():
 def jadwal_buang():
     nama = _jadwal_dari_form()
     jumlah = layanan_jadwal.hapus_satu_jadwal(nama)
-    penjadwal.susun_rencana()
+    susun_dan_kabari()
     flash(f"Jadwal \"{nama or 'Tanpa nama'}\" ({jumlah} pertemuan) dihapus.", "sukses")
     return _kembali()
 

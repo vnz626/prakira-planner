@@ -96,6 +96,7 @@ class Deadline(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("profil.id"), nullable=False, index=True)
     judul = db.Column(db.String(150), nullable=False)  # misalnya "UTS Basis Data"
+    singkatan = db.Column(db.String(30))  # nama singkat opsional, misalnya "Presentasi AI"
     tanggal = db.Column(db.Date, nullable=False)
     bobot = db.Column(db.Integer, nullable=False, default=2)  # 1 ringan, 2 sedang, 3 berat
     selesai = db.Column(db.Boolean, nullable=False, default=False)

@@ -75,7 +75,9 @@ def profil():
             setattr(data, kolom, nilai)
         db.session.commit()
         if berubah:
-            penjadwal.susun_rencana()
+            dipindah = penjadwal.susun_rencana()["dipindah"]
+            if dipindah:
+                flash(penjadwal.pesan_dipindah(dipindah), "toast")
         flash("Profil disimpan.", "sukses")
         return redirect(url_for("profil.profil"))
 

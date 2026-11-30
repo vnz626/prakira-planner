@@ -89,6 +89,26 @@ def register_commands(app):
         if data["hasil"]["cpsat"]["metode"] != "cpsat":
             click.echo("PERHATIAN: CP-SAT gagal; kolom CP-SAT berisi hasil greedy.")
 
+    @app.cli.command("sebaran-cuaca")
+    @click.option("--hari", default=28, show_default=True, help="Jumlah hari ke depan.")
+    def sebaran_cuaca(hari):
+        """Mencetak jumlah hari per kategori cuaca (untuk memeriksa kalibrasi bobot skor)."""
+        from services import beban
+
+        daftar = beban.prakiraan_beban(jumlah_hari=hari)["hari"]
+        kelompok = {"Hari kuliah": [h for h in daftar if h["komponen"]["jam_kuliah"]],
+                    "Tanpa kuliah": [h for h in daftar if not h["komponen"]["jam_kuliah"]]}
+        nama = [k[1] for k in beban.KATEGORI_CUACA]
+        click.echo(f"Sebaran cuaca {hari} hari ke depan\n")
+        click.echo("".ljust(16) + "".join(n.rjust(10) for n in nama) + "Total".rjust(10))
+        for label, isi in [*kelompok.items(), ("Semua", daftar)]:
+            jumlah = [sum(1 for h in isi if h["cuaca_nama"] == n) for n in nama]
+            click.echo(label.ljust(16) + "".join(str(x).rjust(10) for x in jumlah) + str(len(isi)).rjust(10))
+        click.echo("\nHari Hujan dan Badai:")
+        for h in daftar:
+            if h["cuaca_kunci"] in ("hujan", "badai"):
+                click.echo(f"  {h['tanggal']} {h['hari']:<7} {h['skor']:>4}  {h['cuaca_nama']:<6} {h['alasan']}")
+
     @app.cli.command("hitung-sentimen")
     def hitung_sentimen():
         """Menghitung ulang skor sentimen semua catatan yang punya cerita."""

@@ -161,6 +161,7 @@
       <span class="sela-jam" aria-hidden="true"></span>
       {% for h in minggu.hari %}
         <button type="button" class="kepala-hari-cuaca cuaca-{{ h.cuaca_kunci }}" data-pilih-hari="{{ loop.index0 }}"
+                title="{{ h.nama_panjang }}: {{ h.cuaca_nama }}, {{ h.alasan_lengkap }}"
                 aria-pressed="{{ 'true' if loop.index0 == dipilih else 'false' }}">
           <span class="kh-tanggal"><span>{{ h.nama_pendek }}<span class="hanya-laptop">, {{ h.tanggal_pendek }}</span></span>
             {% if h.hari_ini %}<em class="hanya-laptop">Hari ini</em>{% endif %}</span>
@@ -258,7 +259,6 @@
 <button type="button" class="tombol-apung hanya-hp" data-deadline-baru aria-label="Tambah deadline">
   <i class="ti ti-plus" aria-hidden="true"></i>
 </button>
-<p class="info-melayang" id="info-rencana" role="status" hidden></p>
 
 {% include "_dialog_deadline.html" %}
 {% include "_dialog_impor.html" %}

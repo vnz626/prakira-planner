@@ -6,19 +6,10 @@
 
   const TINGGI_JAM = 48; // sama dengan services/rencana.py
   const isi = () => document.getElementById("isi-rencana");
-  const infoMelayang = document.getElementById("info-rencana");
   const keadaan = { hari: Number(isi().dataset.dipilih), tampilan: "minggu", sorot: null };
 
   const angka = (x) => String(Math.round(x * 10) / 10).replace(".", ",");
   const urlId = (templat, id) => templat.replace(/\/0(?=\/|$)/, "/" + id);
-
-  let timerInfo = null;
-  function beriTahu(teks) {
-    infoMelayang.textContent = teks;
-    infoMelayang.hidden = false;
-    clearTimeout(timerInfo);
-    timerInfo = setTimeout(() => { infoMelayang.hidden = true; }, 5000);
-  }
 
   // ---------- Keadaan tampilan (dipasang lagi setelah isi dimuat ulang) ----------
   function terapkan() {
@@ -65,13 +56,14 @@
       if (!r.ok) throw new Error(data.error || "Perubahan gagal disimpan.");
       if (dialogSesi.open) dialogSesi.close();
       await muatUlang();
-      beriTahu(pesanSukses + (badan.selesai !== undefined ? ` Progres sekarang ${data.progres}%.` : ""));
+      const progres = badan.selesai !== undefined ? `Progres sekarang ${data.progres}%.` : "";
+      window.tampilkanToast([pesanSukses, progres, data.pemberitahuan].filter(Boolean).join(" "));
     } catch (e) {
       const pesan = e instanceof TypeError ? "Gagal menghubungi server. Coba lagi ya." : e.message;
       if (dialogSesi.open) { errorSesi.textContent = pesan; errorSesi.hidden = false; }
       else {
         try { await muatUlang(); } catch (gagal) { /* server tidak terjangkau: tampilan lama dipertahankan */ }
-        beriTahu(pesan);
+        window.tampilkanToast(pesan);
         document.querySelectorAll("[data-centang]").forEach((t) => { t.disabled = false; });
       }
     }
@@ -102,7 +94,7 @@
       sesiAktif.selesai ? "Centang dibatalkan." : "Sesi selesai."));
   document.getElementById("sesi-kunci").addEventListener("click", () =>
     ubahSesi(sesiAktif.id, { dikunci: !sesiAktif.dikunci },
-      sesiAktif.dikunci ? "Kunci dibuka, rencana disusun ulang." : "Sesi dikunci."));
+      sesiAktif.dikunci ? "Kunci dibuka." : "Sesi dikunci."));
   document.getElementById("form-pindah").addEventListener("submit", (e) => {
     e.preventDefault();
     const f = e.target.elements;
@@ -245,9 +237,9 @@
   function bukaDeadline(data, pakaiSaran) {
     modeEdit = Boolean(data && data.id);
     formDl.reset();
-    const nilai = Object.assign({ judul: "", jenis: "tugas", bobot: 2, tempat: "kumpul", jadwal_id: "",
+    const nilai = Object.assign({ judul: "", singkatan: "", jenis: "tugas", bobot: 2, tempat: "kumpul", jadwal_id: "",
       tanggal: "", jam: "23:59", estimasi_jam: "", progres: 0 }, data || {});
-    ["judul", "tanggal", "jam", "estimasi_jam"].forEach((n) => { formDl.elements[n].value = nilai[n]; });
+    ["judul", "singkatan", "tanggal", "jam", "estimasi_jam"].forEach((n) => { formDl.elements[n].value = nilai[n]; });
     setRadio("jenis", nilai.jenis);
     setRadio("bobot", nilai.bobot);
     setRadio("tempat", nilai.tempat);
