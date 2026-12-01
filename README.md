@@ -190,8 +190,8 @@ Semua pesan mengikuti satu aturan gaya: tanpa emoji, tanpa tanda seru, baris jud
 
 ## Tampilan
 
-Antarmuka memakai satu tema terang (tampilan desktop di bawah). Semua gambar memakai data contoh dari `seed.py`.
-Daftar lengkap 30 tangkapan layar, termasuk semua menu dan dialog, ada di folder [`Screenshots/`](Screenshots/README.md).
+Antarmuka web memakai satu tema terang (tampilan desktop di bawah). Semua gambar web memakai data contoh dari `seed.py`.
+Tangkapan layar lengkap ada di folder [`Screenshots/`](Screenshots/README.md): 30 gambar aplikasi web di [`aplikasi-web/`](Screenshots/aplikasi-web/README.md) dan 13 gambar bot Telegram di [`scripting-languages/`](Screenshots/scripting-languages/README.md).
 
 | Beranda | Insight |
 | :---: | :---: |
@@ -202,6 +202,14 @@ Daftar lengkap 30 tangkapan layar, termasuk semua menu dan dialog, ada di folder
 | <img src="Screenshots/aplikasi-web/10-dialog-tambah-deadline.png" alt="Dialog tambah deadline dengan kategori, jenis, bobot, dan perkiraan waktu" width="440"> | <img src="Screenshots/aplikasi-web/20-dialog-impor-file-kegiatan.png" alt="Dialog impor file .ics sebagai kegiatan" width="440"> |
 | **Profil** | **Tampilan Hari** |
 | <img src="Screenshots/aplikasi-web/28-profil.png" alt="Profil: jam aktif per hari, jam belajar, dan kegiatan rutin" width="440"> | <img src="Screenshots/aplikasi-web/09-rencana-tampilan-hari.png" alt="Rencana tampilan Hari dengan rincian beban" width="440"> |
+
+### Bot Telegram
+
+| `/hariini` | `/catat` satu per satu | Teks bebas: pratinjau sebelum disimpan |
+| :---: | :---: | :---: |
+| <img src="Screenshots/scripting-languages/bot-01-hariini.png" alt="Bot: ringkasan hari ini dengan label beban, batang jam, dan isi hari" width="290"> | <img src="Screenshots/scripting-languages/bot-04-catat-progres.png" alt="Bot: pilihan progres setelah mencatat durasi sesi persiapan" width="290"> | <img src="Screenshots/scripting-languages/bot-09-tambah-pratinjau.png" alt="Bot: pratinjau kegiatan baru dengan isian yang perlu dicek dan peringatan bentrok" width="290"> |
+| **`/minggu`** | **Check-in dan cerita** | **`/deadline`** |
+| <img src="Screenshots/scripting-languages/bot-02-minggu.png" alt="Bot: beban 7 hari dan hari terberat" width="290"> | <img src="Screenshots/scripting-languages/bot-07-cerita.png" alt="Bot: balasan cerita check-in" width="290"> | <img src="Screenshots/scripting-languages/bot-11-deadline.png" alt="Bot: deadline aktif terdekat dengan status" width="290"> |
 
 ## Cara kerja
 
@@ -439,7 +447,9 @@ Dependensi dipisah per kebutuhan: `requirements.txt` untuk web, `requirements-bo
 │   └── waktu.py           # waktu lokal (WIB)
 ├── templates/             # halaman Jinja2
 ├── static/                # CSS dan JavaScript
-└── Screenshots/           # tangkapan layar semua halaman dan dialog (desktop)
+└── Screenshots/
+    ├── aplikasi-web/      # semua halaman dan dialog web (desktop)
+    └── scripting-languages/  # percakapan bot Telegram
 ```
 
 ## Referensi API
