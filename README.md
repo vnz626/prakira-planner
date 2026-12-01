@@ -17,7 +17,7 @@ Prakira memprakirakan beban tiap hari dalam jam, lalu menyusun sesi persiapan ot
 
 <br>
 
-<img src="docs/screenshots/rencana.png" alt="Halaman Rencana: panel deadline, label beban dan batang jam per hari, serta grid berisi kuliah, kegiatan, dan sesi persiapan berwarna kategori" width="900">
+<img src="Screenshots/04-rencana-minggu.png" alt="Halaman Rencana: panel deadline, label beban dan batang jam per hari, serta grid berisi kuliah, kegiatan, dan sesi persiapan berwarna kategori" width="900">
 
 </div>
 
@@ -116,19 +116,18 @@ LLM mengubah cerita menjadi data terstruktur (tidur, stres, pemicu, dan progres)
 
 ## Tampilan
 
-Antarmuka memakai satu tema terang dan menyesuaikan layar laptop dan ponsel. Semua gambar memakai data contoh dari `seed.py`.
+Antarmuka memakai satu tema terang (tampilan desktop di bawah). Semua gambar memakai data contoh dari `seed.py`.
+Daftar lengkap 30 tangkapan layar, termasuk semua menu dan dialog, ada di folder [`Screenshots/`](Screenshots/README.md).
 
 | Beranda | Insight |
 | :---: | :---: |
-| <img src="docs/screenshots/beranda.png" alt="Beranda: label beban hari ini, batang jam per kategori, isi hari, dan tujuh kartu minggu ini" width="440"> | <img src="docs/screenshots/insight.png" alt="Insight: komposisi minggu per kategori, tren, kebiasaan persiapan, dan pola stres" width="440"> |
-| **Profil** | |
-| <img src="docs/screenshots/profil.png" alt="Profil: jam aktif per hari, jam belajar, dan kegiatan rutin" width="440"> | |
-
-Tampilan ponsel (lebar 390 px):
-
-| Beranda | Rencana | Insight | Profil |
-| :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/beranda-hp.png" alt="Beranda di ponsel" width="200"> | <img src="docs/screenshots/rencana-hp.png" alt="Rencana di ponsel" width="200"> | <img src="docs/screenshots/insight-hp.png" alt="Insight di ponsel" width="200"> | <img src="docs/screenshots/profil-hp.png" alt="Profil di ponsel" width="200"> |
+| <img src="Screenshots/01-beranda.png" alt="Beranda: label beban hari ini, batang jam per kategori, isi hari, dan tujuh kartu minggu ini" width="440"> | <img src="Screenshots/24-insight-pola.png" alt="Insight: komposisi minggu per kategori, tren, kebiasaan persiapan, dan pola stres" width="440"> |
+| **Menu Tambah di Rencana** | **Tambah kegiatan (ketik cepat dan peringatan bentrok)** |
+| <img src="Screenshots/05-rencana-menu-tambah.png" alt="Menu Tambah berisi Deadline, Kegiatan, dan Jadwal kuliah" width="440"> | <img src="Screenshots/13-dialog-tambah-kegiatan-bentrok.png" alt="Dialog tambah kegiatan mingguan dengan peringatan bentrok" width="440"> |
+| **Tambah deadline** | **Impor .ics sebagai kegiatan** |
+| <img src="Screenshots/10-dialog-tambah-deadline.png" alt="Dialog tambah deadline dengan kategori, jenis, bobot, dan perkiraan waktu" width="440"> | <img src="Screenshots/20-dialog-impor-file-kegiatan.png" alt="Dialog impor file .ics sebagai kegiatan" width="440"> |
+| **Profil** | **Tampilan Hari** |
+| <img src="Screenshots/28-profil.png" alt="Profil: jam aktif per hari, jam belajar, dan kegiatan rutin" width="440"> | <img src="Screenshots/09-rencana-tampilan-hari.png" alt="Rencana tampilan Hari dengan rincian beban" width="440"> |
 
 ## Cara kerja
 
@@ -310,7 +309,7 @@ Dependensi bot Telegram dipisah di `requirements-bot.txt` karena belum dipakai a
 │   └── waktu.py           # waktu lokal (WIB)
 ├── templates/             # halaman Jinja2
 ├── static/                # CSS dan JavaScript
-└── docs/screenshots/      # gambar untuk README
+└── Screenshots/           # tangkapan layar semua halaman dan dialog (desktop)
 ```
 
 ## Referensi API
