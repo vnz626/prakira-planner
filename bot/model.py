@@ -193,3 +193,194 @@ class HasilTautan:
     @classmethod
     def dari_json(cls, d: dict[str, Any]) -> HasilTautan:
         return cls(chat_lama=d.get("chat_lama"), jam_pagi=d["jam_pagi"], jam_malam=d["jam_malam"])
+
+
+# ---------------------------------------------------------------------------
+# Tahap 2: catat sesi, check-in, notifikasi
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Sesi:
+    """Satu sesi persiapan yang belum dicatat (atau pengganti setelah dipindah)."""
+
+    id: int
+    deadline_id: int
+    judul: str
+    tanggal: date
+    jam_mulai: str
+    jam_selesai: str
+    menit: int
+    progres: int
+
+    @classmethod
+    def dari_json(cls, d: dict[str, Any]) -> Sesi:
+        return cls(
+            id=d["id"],
+            deadline_id=d["deadline_id"],
+            judul=d["judul"],
+            tanggal=date.fromisoformat(d["tanggal"]),
+            jam_mulai=d["jam_mulai"],
+            jam_selesai=d["jam_selesai"],
+            menit=int(d["menit"]),
+            progres=int(d["progres"]),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Dicatat:
+    judul: str
+    menit: int
+    progres: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class DaftarSesi:
+    sesi: tuple[Sesi, ...]
+    dicatat: tuple[Dicatat, ...]
+
+    @classmethod
+    def dari_json(cls, d: dict[str, Any]) -> DaftarSesi:
+        return cls(
+            sesi=tuple(Sesi.dari_json(x) for x in d["sesi"]),
+            dicatat=tuple(Dicatat(x["judul"], int(x["menit"]), x["progres"]) for x in d["dicatat"]),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class HasilCatatSemua:
+    dicatat: tuple[Dicatat, ...]
+    pesan: str
+
+    @classmethod
+    def dari_json(cls, d: dict[str, Any]) -> HasilCatatSemua:
+        return cls(
+            dicatat=tuple(Dicatat(x["judul"], int(x["menit"]), x["progres"]) for x in d["dicatat"]),
+            pesan=d.get("pesan", ""),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class HasilAksi:
+    """Hasil endpoint web yang dipakai ulang (catat, pindah, kapasitas, prioritas, check-in)."""
+
+    pesan: str
+
+    @classmethod
+    def dari_json(cls, d: dict[str, Any]) -> HasilAksi:
+        return cls(pesan=d.get("pesan") or d.get("balasan") or "")
+
+
+@dataclass(frozen=True, slots=True)
+class Besok:
+    level_nama: str
+    persen: int
+    alasan: str
+
+
+@dataclass(frozen=True, slots=True)
+class Peringatan:
+    """Deadline kurang waktu beserta aksi yang tersedia."""
+
+    deadline_id: int
+    judul: str
+    kurang_teks: str
+    tambah_tanggal: date | None
+    tambah_menit: int | None
+    tambah_label: str | None
+    libur_tanggal: date | None
+    libur_label: str | None
+    prioritas_label: str | None
+
+    @classmethod
+    def dari_json(cls, d: dict[str, Any]) -> Peringatan:
+        tambah, libur = d.get("tambah") or {}, d.get("libur") or {}
+        return cls(
+            deadline_id=d["deadline_id"],
+            judul=d["judul"],
+            kurang_teks=d["kurang_teks"],
+            tambah_tanggal=date.fromisoformat(tambah["tanggal"]) if tambah else None,
+            tambah_menit=tambah.get("menit"),
+            tambah_label=tambah.get("label"),
+            libur_tanggal=date.fromisoformat(libur["tanggal"]) if libur else None,
+            libur_label=libur.get("label"),
+            prioritas_label=d.get("prioritas"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PerluCheckin:
+    tidur: bool
+    stres: bool
+
+
+@dataclass(frozen=True, slots=True)
+class NotifPagi:
+    nama: str
+    hari: RingkasanHari
+    perhatian: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class NotifMalam:
+    tanggal: date
+    sesi: tuple[Sesi, ...]
+    checkin: PerluCheckin | None
+    besok: Besok | None
+    peringatan: tuple[Peringatan, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class NotifMingguan:
+    judul: str
+    terberat: tuple[tuple[str, str], ...]  # (hari, level)
+    jumlah_deadline: int
+    jumlah_kegiatan: int
+    jam_persiapan: float
+    kurang: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class NotifPengingat:
+    sesi: Sesi
+
+
+IsiNotifikasi = NotifPagi | NotifMalam | NotifMingguan | NotifPengingat
+
+
+def _isi_notifikasi(jenis: str, d: dict[str, Any]) -> IsiNotifikasi:
+    if jenis == "pagi":
+        return NotifPagi(d["nama"], RingkasanHari.dari_json(d["hari"]), tuple(d["perhatian"]))
+    if jenis == "malam":
+        c, b = d.get("checkin"), d.get("besok")
+        return NotifMalam(
+            tanggal=date.fromisoformat(d["tanggal"]),
+            sesi=tuple(Sesi.dari_json(x) for x in d["sesi"]),
+            checkin=PerluCheckin(bool(c["tidur"]), bool(c["stres"])) if c else None,
+            besok=Besok(b["level_nama"], int(b["persen"]), b["alasan"]) if b else None,
+            peringatan=tuple(Peringatan.dari_json(x) for x in d["peringatan"]),
+        )
+    if jenis == "mingguan":
+        return NotifMingguan(
+            judul=d["judul"],
+            terberat=tuple((x["hari"], x["level_nama"]) for x in d["terberat"]),
+            jumlah_deadline=int(d["jumlah_deadline"]),
+            jumlah_kegiatan=int(d["jumlah_kegiatan"]),
+            jam_persiapan=float(d["jam_persiapan"]),
+            kurang=tuple(d["kurang"]),
+        )
+    if jenis == "pengingat":
+        return NotifPengingat(Sesi.dari_json(d["sesi"]))
+    raise ValueError(f"jenis notifikasi tidak dikenal: {jenis}")
+
+
+@dataclass(frozen=True, slots=True)
+class Notifikasi:
+    chat_id: int
+    kunci: str
+    jenis: str
+    isi: IsiNotifikasi
+
+    @classmethod
+    def dari_json(cls, d: dict[str, Any]) -> Notifikasi:
+        return cls(d["chat_id"], d["kunci"], d["jenis"], _isi_notifikasi(d["jenis"], d["data"]))

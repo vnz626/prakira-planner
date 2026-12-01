@@ -135,6 +135,7 @@ def _tempatkan_sesi_tugas(t, hasil, hari, dipakai, tahapan, tugas_map):
                 (
                     tgl for tgl, h in hari.items()
                     if tgl <= t["akhir"]
+                    and tgl not in t.get("hindari", ())
                     and (pakai_libur or not h["libur"])
                     and (h["awal"] or not hanya_awal)
                     and dipakai.get(tgl, 0) < maks_per_hari
@@ -298,7 +299,7 @@ def _jadwal_aktif(user_id):
     return layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif(user_id), user_id)
 
 
-def bangun_masalah(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, sekarang=None):
+def bangun_masalah(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, sekarang=None, hindari=None):
     """Menyiapkan masukan penjadwal tanpa mengubah database.
 
     Mengembalikan {"tugas", "hari", "lepas", "buang", "terlewat", "deadline"}:
@@ -355,6 +356,7 @@ def bangun_masalah(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, sekaran
                 "prioritas": bool(d.prioritas),
                 "hari_ke_batas": max(1, (akhir - mulai).days),
                 "urutan": (d.tanggal, d.jam or time(23, 59), -d.bobot, d.id),
+                "hindari": frozenset((hindari or {}).get(d.id, ())),
             })
 
     # Keadaan tiap hari
@@ -526,15 +528,17 @@ def _isi_target_progres(deadlines, mulai, kurang):
             s.target_progres = target
 
 
-def susun_rencana(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, metode="cpsat", sekarang=None):
+def susun_rencana(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, metode="cpsat", sekarang=None,
+                  hindari=None):
     """Menyusun ulang sesi berstatus 'rencana' yang tidak dikunci.
 
     Mengembalikan {"sesi": [...], "kurang": [{"deadline_id", "kurang_jam"}], "metode": ...,
     "dipindah": jumlah sesi lama yang tanggal atau jamnya berubah, "id_berubah": [...]}.
+    `hindari`: {deadline_id: {tanggal}} hari yang tidak boleh dipakai deadline itu kali ini.
     """
     sekarang = sekarang or waktu.sekarang()
     mulai_tgl = mulai or sekarang.date()
-    m = bangun_masalah(user_id, mulai_tgl, horizon, sekarang)
+    m = bangun_masalah(user_id, mulai_tgl, horizon, sekarang, hindari)
     sesi, kurang, dipakai = selesaikan(metode, m["tugas"], m["hari"])
     hilang, baru, baru_objs = _terapkan_rencana_ke_sesi(m, sesi, user_id)
     _isi_target_progres(m["deadline"], mulai_tgl, kurang)
@@ -723,7 +727,15 @@ def status_deadline(d, hari_ini=None, libur=frozenset()):
 # ---------------------------------------------------------------------------
 
 class SesiError(ValueError):
-    """Perubahan sesi tidak diizinkan; pesannya ditampilkan ke pengguna."""
+    """Perubahan sesi tidak diizinkan; pesannya ditampilkan ke pengguna.
+
+    `kode` dipakai bot Telegram untuk memilih kalimat: "sudah_dicatat", "slot_tidak_kosong",
+    atau "validasi".
+    """
+
+    def __init__(self, pesan, kode="validasi"):
+        super().__init__(pesan)
+        self.kode = kode
 
 
 def format_durasi(menit_durasi):
@@ -755,7 +767,7 @@ def catat_sesi(sesi, menit_durasi, persen=None, jam_nyata=None, cara_sisa="gabun
     cara_sisa    : "gabungan" (bawaan) atau "estimasi".
     """
     if sesi.status == "selesai":
-        raise SesiError("Sesi ini sudah dicatat. Batalkan dulu kalau mau mengubahnya.")
+        raise SesiError("Sesi ini sudah dicatat. Batalkan dulu kalau mau mengubahnya.", "sudah_dicatat")
     if isinstance(menit_durasi, bool) or not isinstance(menit_durasi, int) or not 5 <= menit_durasi <= 12 * 60:
         raise SesiError("Lama pengerjaan harus antara 5 menit dan 12 jam.")
     if cara_sisa not in ("gabungan", "estimasi"):
@@ -829,7 +841,7 @@ def catat_sesi(sesi, menit_durasi, persen=None, jam_nyata=None, cara_sisa="gabun
 def tidak_sempat(sesi):
     """Menandai sesi sebagai 'terlewat' tanpa mencatat menit atau progres."""
     if sesi.status != "rencana":
-        raise SesiError("Hanya sesi yang belum selesai yang bisa ditandai tidak sempat.")
+        raise SesiError("Hanya sesi yang belum selesai yang bisa ditandai tidak sempat.", "sudah_dicatat")
     sesi.status = "terlewat"
     sesi.dikunci = False
     db.session.flush()
@@ -1111,25 +1123,30 @@ def pindahkan(s, tanggal, mulai, user_id=DEFAULT_USER_ID, hari_ini=None):
     """Memindahkan sesi (drag & drop atau menu "Pindahkan"), lalu menguncinya."""
     hari_ini = hari_ini or waktu.hari_ini()
     if s.status != "rencana":
-        raise SesiError("Sesi yang sudah selesai tidak bisa dipindah.")
+        raise SesiError("Sesi yang sudah selesai tidak bisa dipindah.", "sudah_dicatat")
     if tanggal < hari_ini:
         raise SesiError("Tidak bisa dipindah ke hari yang sudah lewat.")
     awal = menit(mulai)
     akhir = awal + s.menit
     if akhir > 24 * 60 - 1:
-        raise SesiError("Sesi jadi melewati tengah malam.")
+        raise SesiError("Sesi jadi melewati tengah malam.", "slot_tidak_kosong")
     if not sebelum_batas(s.deadline, tanggal, akhir):
         batas = "sebelum hari H" if s.deadline.tempat in ("kelas", "kegiatan") else "paling lambat 1 jam sebelum tenggat"
         raise SesiError(f"Persiapan {s.deadline.judul} harus {batas}.")
     for j in _jadwal_aktif(user_id):
         if j.hari == tanggal.weekday() and awal < menit(j.jam_selesai) and menit(j.jam_mulai) < akhir:
-            raise SesiError(f"Bentrok dengan kuliah {j.matkul}.")
+            raise SesiError(f"Bentrok dengan kuliah {j.matkul}.", "slot_tidak_kosong")
+    from services import kegiatan as layanan_kegiatan
+
+    for x in layanan_kegiatan.kemunculan_kegiatan(user_id, tanggal, tanggal):
+        if awal < menit(x["jam_selesai"]) and menit(x["jam_mulai"]) < akhir:
+            raise SesiError(f"Bentrok dengan kegiatan {x['judul']}.", "slot_tidak_kosong")
     lain = SesiPersiapan.query.filter(SesiPersiapan.user_id == user_id, SesiPersiapan.tanggal == tanggal,
                                       SesiPersiapan.status != "terlewat", SesiPersiapan.id != s.id)
     for x in lain:
         # Sesi lain yang belum dikunci akan disusun ulang, jadi hanya yang tetap yang dianggap bentrok
         if (x.dikunci or x.status == "selesai") and awal < menit(x.jam_selesai) and menit(x.jam_mulai) < akhir:
-            raise SesiError(f"Bentrok dengan sesi {x.deadline.judul}.")
+            raise SesiError(f"Bentrok dengan sesi {x.deadline.judul}.", "slot_tidak_kosong")
     s.tanggal, s.jam_mulai, s.jam_selesai = tanggal, jam(awal), jam(akhir)
     s.dikunci = True
 
@@ -1196,3 +1213,63 @@ def slot_luang(tanggal, jumlah_hari=1, user_id=DEFAULT_USER_ID, sekarang=None):
                                "menit": s - m} for m, s in celah]})
     return {"jendela": f"{profil.jam_belajar_mulai.strftime('%H.%M')}–{profil.jam_belajar_selesai.strftime('%H.%M')}",
             "hari": hari}
+
+
+
+# ---------------------------------------------------------------------------
+# Mencatat dari bot Telegram
+# ---------------------------------------------------------------------------
+
+def sesi_belum_dicatat(user_id=DEFAULT_USER_ID, sekarang=None):
+    """Sesi berstatus rencana kemarin dan hari ini yang sudah mulai, urut waktu."""
+    sekarang = sekarang or waktu.sekarang()
+    hari_ini = sekarang.date()
+    daftar = (SesiPersiapan.query.filter(
+        SesiPersiapan.user_id == user_id, SesiPersiapan.status == "rencana",
+        SesiPersiapan.tanggal >= hari_ini - timedelta(days=1), SesiPersiapan.tanggal <= hari_ini)
+        .order_by(SesiPersiapan.tanggal, SesiPersiapan.jam_mulai).all())
+    return [x for x in daftar if x.tanggal < hari_ini or x.jam_mulai <= sekarang.time()]
+
+
+def sesi_dicatat_pada(tanggal, user_id=DEFAULT_USER_ID):
+    """Sesi yang sudah dicatat untuk tanggal itu (ringkasan "Dicatat")."""
+    return (SesiPersiapan.query.filter_by(user_id=user_id, status="selesai", tanggal=tanggal)
+            .order_by(SesiPersiapan.jam_mulai).all())
+
+
+def catat_semua_sesuai_rencana(tanggal, user_id=DEFAULT_USER_ID, sekarang=None):
+    """Mencatat semua sesi yang belum dicatat pada `tanggal` dengan durasi rencana dan progres
+    otomatis (fungsi catat_sesi yang sama dengan web), lalu satu kali susun ulang bila perlu.
+
+    Mengembalikan {"dicatat": [{"judul", "menit", "progres"}], "dipindah", "pesan"}.
+    """
+    sekarang = sekarang or waktu.sekarang()
+    daftar = [x for x in sesi_belum_dicatat(user_id, sekarang) if x.tanggal == tanggal]
+    deadline = {x.deadline for x in daftar}
+    sebelum = potret_selisih(deadline)
+    dicatat = []
+    for x in daftar:
+        if x.deadline.selesai:
+            continue
+        hasil = catat_sesi(x, x.menit, sekarang=sekarang)
+        dicatat.append({"judul": x.deadline.judul, "menit": x.menit, "progres": hasil["progres"]})
+    db.session.commit()
+    replan = susun_ulang_lengkap_jika_perlu(sebelum, user_id) if dicatat else None
+    dipindah = replan["dipindah"] if replan else 0
+    return {"dicatat": dicatat, "dipindah": dipindah, "pesan": pesan_dipindah(dipindah)}
+
+
+def pindah_hari_otomatis(sesi, user_id=DEFAULT_USER_ID, sekarang=None):
+    """Sesi hari ini tidak dipakai; waktunya ditaruh penjadwal di hari lain (bukan hari ini).
+
+    Mengembalikan sesi pengganti pertama untuk deadline itu, atau None kalau tidak ada tempat.
+    """
+    sekarang = sekarang or waktu.sekarang()
+    d = sesi.deadline
+    lama = {(x.tanggal, x.jam_mulai) for x in d.sesi if x.status == "rencana" and x.id != sesi.id}
+    tidak_sempat(sesi)
+    db.session.commit()
+    susun_rencana(user_id, sekarang=sekarang, hindari={d.id: {sesi.tanggal}})
+    pengganti = sorted((x for x in d.sesi if x.status == "rencana" and x.tanggal != sesi.tanggal
+                        and (x.tanggal, x.jam_mulai) not in lama), key=lambda x: (x.tanggal, x.jam_mulai))
+    return pengganti[0] if pengganti else None

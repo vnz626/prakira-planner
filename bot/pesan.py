@@ -8,11 +8,17 @@ from __future__ import annotations
 
 from bot import format as fmt
 from bot.model import (
+    Besok,
     DaftarDeadline,
+    Dicatat,
     HasilTautan,
+    NotifMingguan,
+    NotifPagi,
     Pengaturan,
+    Peringatan,
     RingkasanHari,
     RingkasanMinggu,
+    Sesi,
     WaktuLuang,
 )
 
@@ -27,6 +33,8 @@ PERINTAH = (
     ("minggu", "Beban minggu ini"),
     ("deadline", "Deadline aktif terdekat"),
     ("luang", "Waktu kosong: /luang, /luang besok, /luang kamis, /luang minggu"),
+    ("catat", "Catat sesi persiapan hari ini"),
+    ("checkin", "Check-in tidur dan stres"),
     ("pengaturan", "Jam notifikasi dan jenis notifikasi"),
     ("bantuan", "Daftar perintah"),
     ("berhenti", "Putuskan tautan akun"),
@@ -230,3 +238,139 @@ def bukan_teks() -> str:
 
 def teks_belum_didukung() -> str:
     return "Untuk sekarang, gunakan perintah. Kirim /bantuan untuk daftarnya."
+
+
+# ---------------------------------------------------------------------------
+# Tahap 2: catat sesi
+# ---------------------------------------------------------------------------
+
+JUDUL_RANGKUMAN = "<b>Rangkuman hari ini</b>"
+
+
+def _baris_sesi(s: Sesi) -> str:
+    return f"{s.jam_mulai}  {fmt.escape(s.judul)} · {fmt.durasi(s.menit)}"
+
+
+def rangkuman_sesi(sesi: tuple[Sesi, ...]) -> str:
+    """Bagian 1 rangkuman malam dan /catat: daftar sesi yang belum dicatat."""
+    baris = [JUDUL_RANGKUMAN, f"Ada {len(sesi)} sesi persiapan yang belum dicatat:"]
+    return "\n".join(baris + [_baris_sesi(s) for s in sesi])
+
+
+def catat_satu(s: Sesi) -> str:
+    return f"<b>{fmt.escape(s.judul)}</b> · {s.jam_mulai}–{s.jam_selesai} ({fmt.durasi(s.menit)})"
+
+
+def pilih_durasi(s: Sesi) -> str:
+    return f"Berapa lama kamu mengerjakan {fmt.escape(s.judul)}? Rencananya {fmt.durasi(s.menit)}."
+
+
+def tanya_progres(s: Sesi) -> str:
+    return f"Progres {fmt.escape(s.judul)} sekarang? Sebelumnya {s.progres}%."
+
+
+def dicatat(daftar: tuple[Dicatat, ...], keterangan: str = "") -> str:
+    """Ringkasan setelah semua sesi dicatat, ditambah hasil penyesuaian rencana dari server."""
+    if not daftar:
+        teks = "Tidak ada sesi yang perlu dicatat."
+    else:
+        baris = [
+            f"{fmt.escape(x.judul)} · {fmt.durasi(x.menit)}"
+            + (f" · {x.progres}%" if x.progres is not None else "")
+            for x in daftar
+        ]
+        teks = "<b>Dicatat</b>\n" + "\n".join(baris)
+    return f"{teks}\n{fmt.escape(keterangan)}" if keterangan else teks
+
+
+def sudah_dicatat() -> str:
+    return "Sesi ini sudah dicatat."
+
+
+def sudah_dipindah() -> str:
+    return "Sesi ini sudah dipindah."
+
+
+# ---------------------------------------------------------------------------
+# Tahap 2: check-in
+# ---------------------------------------------------------------------------
+
+TANYA_CERITA = "Mau cerita sedikit tentang hari ini? Balas pesan ini, atau abaikan."
+
+
+def tanya_tidur() -> str:
+    return "Tidur semalam?"
+
+
+def tanya_stres() -> str:
+    return "Stres hari ini?"
+
+
+def tanya_cerita() -> str:
+    return TANYA_CERITA
+
+
+def balasan_server(teks: str) -> str:
+    """Kalimat dari server (balasan check-in, hasil aksi) diteruskan apa adanya, di-escape."""
+    return fmt.escape(teks) if teks else "Tersimpan."
+
+
+# ---------------------------------------------------------------------------
+# Tahap 2: notifikasi
+# ---------------------------------------------------------------------------
+
+
+def ringkasan_pagi(n: NotifPagi) -> str:
+    teks = f"<b>Selamat pagi, {fmt.escape(n.nama)}</b>\n\n{ringkasan_hari(n.hari)}"
+    for p in n.perhatian:
+        teks += f"\nPerhatian: {fmt.escape(p)}"
+    return fmt.potong(teks)
+
+
+def besok(b: Besok) -> str:
+    return f"Besok: {fmt.escape(b.level_nama)} ({b.persen}%) · {fmt.escape(b.alasan)}."
+
+
+def peringatan(p: Peringatan) -> str:
+    return f"{fmt.escape(p.judul)} masih kurang {fmt.escape(p.kurang_teks)} jam sebelum tenggat."
+
+
+def ringkasan_mingguan(n: NotifMingguan) -> str:
+    berat = " dan ".join(f"{fmt.escape(h)} ({fmt.escape(lv)})" for h, lv in n.terberat)
+    kurang = ", ".join(fmt.escape(x) for x in n.kurang) or "tidak ada"
+    return "\n".join(
+        [
+            f"<b>{fmt.escape(n.judul)}</b>",
+            f"Hari terberat: {berat or 'tidak ada hari Padat atau Penuh'}",
+            f"Deadline: {n.jumlah_deadline} · Kegiatan: {n.jumlah_kegiatan} · "
+            f"Persiapan terjadwal: {fmt.angka(n.jam_persiapan)} jam",
+            f"Kurang waktu: {kurang}",
+        ]
+    )
+
+
+def pengingat(s: Sesi) -> str:
+    return (
+        f"<b>Sebentar lagi</b> · {s.jam_mulai}–{s.jam_selesai}\n"
+        f"Persiapan: {fmt.escape(s.judul)} · {fmt.durasi(s.menit)}"
+    )
+
+
+def mulai_sesi() -> str:
+    return "Semangat. Catat hasilnya nanti malam."
+
+
+def jam_tidak_kosong(jam: str) -> str:
+    return f"Jam {jam} tidak kosong. Pilih Pindah hari?"
+
+
+def dipindah_ke(s: Sesi | None) -> str:
+    if s is None:
+        return (
+            "Waktunya dikembalikan ke rencana, tapi belum ada hari lain yang muat sebelum tenggat."
+        )
+    return f"Dipindah ke {fmt.tanggal_pendek(s.tanggal)} {s.jam_mulai}."
+
+
+def ditunda_ke(jam: str) -> str:
+    return f"Ditunda ke {jam}."

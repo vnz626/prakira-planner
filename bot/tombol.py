@@ -7,16 +7,27 @@ Format callback: ``<awalan>:<arg1>:<arg2>``, ASCII, maksimal 64 byte. Awalan tah
     st:menu | st:pagi | st:malam         pengaturan: kembali ke menu / buka pilihan jam
     st:pagi:0630 | st:malam:2100         pengaturan: simpan jam
     sn:pengingat:1                       pengaturan: nyalakan (1) atau matikan (0) jenis notifikasi
+
+Tahap 2 (lihat rancangan bagian 8):
+
+    ca:20261201  catat semua sesi tanggal itu     cs:42  mulai catat satu per satu dari sesi 42
+    cr:42        sesi sesuai rencana              cd:42:s / cd:42:l  pilih durasi lebih singkat/lama
+    cm:42:60     durasi 60 menit, tanya progres   cp:42:60:70  simpan (progres -1 = otomatis)
+    ct:42        tidak sempat                     kt:7 / ks:5  check-in tidur / stres
+    pm:42 pt:42:1900 ph:42  pengingat: mulai, tunda 1 jam dari 19.00, pindah hari
+    kk:20261203:90  tambah kapasitas   kl:20261206  buka hari libur   pr:5  prioritaskan deadline
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date, datetime
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot import format as fmt
+from bot.model import Peringatan
 
 BATAS_BYTE = 64
 PER_BARIS = 3
@@ -29,6 +40,21 @@ POLA = {
     "ak": re.compile(r"(putus|batal)"),
     "st": re.compile(r"(menu|pagi|malam)(?::([0-2]\d[0-5]\d))?"),
     "sn": re.compile(rf"({'|'.join(JENIS_SAKLAR)}):([01])"),
+    "ca": re.compile(r"(\d{8})"),
+    "cs": re.compile(r"(\d{1,9})"),
+    "cr": re.compile(r"(\d{1,9})"),
+    "cd": re.compile(r"(\d{1,9}):([sl])"),
+    "cm": re.compile(r"(\d{1,9}):(\d{1,3})"),
+    "cp": re.compile(r"(\d{1,9}):(\d{1,3}):(-1|\d{1,3})"),
+    "ct": re.compile(r"(\d{1,9})"),
+    "kt": re.compile(r"([5-9])"),
+    "ks": re.compile(r"([2579])"),
+    "pm": re.compile(r"(\d{1,9})"),
+    "pt": re.compile(r"(\d{1,9}):([0-2]\d[0-5]\d)"),
+    "ph": re.compile(r"(\d{1,9})"),
+    "kk": re.compile(r"(\d{8}):(\d{1,3})"),
+    "kl": re.compile(r"(\d{8})"),
+    "pr": re.compile(r"(\d{1,9})"),
 }
 
 
@@ -97,6 +123,11 @@ def _tombol_web(label: str, url: str) -> list[InlineKeyboardButton]:
     return [InlineKeyboardButton(label, url=url)] if fmt.url_publik(url) else []
 
 
+def _per_baris(tombol: list[InlineKeyboardButton]) -> list[list[InlineKeyboardButton]]:
+    """Pecah deretan tombol menjadi baris berisi paling banyak PER_BARIS tombol."""
+    return [tombol[i : i + PER_BARIS] for i in range(0, len(tombol), PER_BARIS)]
+
+
 def _papan(*baris: list[InlineKeyboardButton]) -> InlineKeyboardMarkup | None:
     isi = [b for b in baris if b]
     return InlineKeyboardMarkup(isi) if isi else None
@@ -149,6 +180,114 @@ def pilih_jam(jenis: str) -> InlineKeyboardMarkup:
         InlineKeyboardButton(f"{j[:2]}.{j[2:]}", callback_data=buat_atur_jam(jenis, j))
         for j in pilihan
     ]
-    baris = [tombol[i : i + PER_BARIS] for i in range(0, len(tombol), PER_BARIS)]
+    baris = _per_baris(tombol)
     baris.append([InlineKeyboardButton("Kembali", callback_data=buat_atur_jam("menu"))])
     return InlineKeyboardMarkup(baris)
+
+
+# ---------------------------------------------------------------------------
+# Tahap 2: catat sesi, check-in, pengingat, peringatan
+# ---------------------------------------------------------------------------
+
+PILIHAN_DURASI = (30, 60, 90, 120, 150, 180, 240)
+PILIHAN_TIDUR = (("5", "5"), ("6", "6"), ("7", "7"), ("8", "8"), ("9+", "9"))
+PILIHAN_STRES = (("1–3", "2"), ("4–6", "5"), ("7–8", "7"), ("9–10", "9"))
+JUMLAH_PILIHAN_PROGRES = 4
+LANGKAH_PROGRES = 10
+PROGRES_LEWATI = -1
+
+
+def tanggal_data(t: date) -> str:
+    return t.strftime("%Y%m%d")
+
+
+def baca_tanggal(teks: str) -> date:
+    return datetime.strptime(teks, "%Y%m%d").date()
+
+
+def _t(label: str, *bagian: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(label, callback_data=_data(*bagian))
+
+
+def rangkuman_sesi(tanggal: date, sesi_pertama: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [_t("Semua sesuai rencana", "ca", tanggal_data(tanggal))],
+            [_t("Catat satu per satu", "cs", str(sesi_pertama))],
+        ]
+    )
+
+
+def catat_sesi(sesi_id: int) -> InlineKeyboardMarkup:
+    i = str(sesi_id)
+    return InlineKeyboardMarkup(
+        [
+            [_t("Sesuai rencana", "cr", i)],
+            [_t("Lebih singkat", "cd", i, "s"), _t("Lebih lama", "cd", i, "l")],
+            [_t("Tidak sempat", "ct", i)],
+        ]
+    )
+
+
+def pilihan_durasi(rencana: int, arah: str) -> tuple[int, ...]:
+    """Durasi yang masuk akal: lebih singkat (s) atau lebih lama (l) dari rencana."""
+    if arah == "s":
+        return tuple(m for m in PILIHAN_DURASI if m < rencana)
+    return tuple(m for m in PILIHAN_DURASI if m > rencana)
+
+
+def pilih_durasi(sesi_id: int, menit: tuple[int, ...]) -> InlineKeyboardMarkup:
+    tombol = [_t(fmt.durasi(m), "cm", str(sesi_id), str(m)) for m in menit]
+    return InlineKeyboardMarkup(_per_baris(tombol))
+
+
+def pilihan_progres(sekarang: int) -> tuple[int, ...]:
+    """Empat pilihan kelipatan 10 di atas progres sekarang (di bawah 100)."""
+    mulai = (sekarang // LANGKAH_PROGRES + 1) * LANGKAH_PROGRES
+    nilai = range(mulai, 100, LANGKAH_PROGRES)
+    return tuple(nilai)[:JUMLAH_PILIHAN_PROGRES]
+
+
+def pilih_progres(sesi_id: int, menit: int, sekarang: int) -> InlineKeyboardMarkup:
+    i, m = str(sesi_id), str(menit)
+    persen = [_t(f"{p}%", "cp", i, m, str(p)) for p in pilihan_progres(sekarang)]
+    akhir = [_t("Beres 100%", "cp", i, m, "100"), _t("Lewati", "cp", i, m, str(PROGRES_LEWATI))]
+    return InlineKeyboardMarkup([*_per_baris(persen), akhir])
+
+
+def tidur() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(_per_baris([_t(lbl, "kt", n) for lbl, n in PILIHAN_TIDUR]))
+
+
+def stres() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(_per_baris([_t(lbl, "ks", n) for lbl, n in PILIHAN_STRES]))
+
+
+def pengingat(sesi_id: int, jam_mulai: str) -> InlineKeyboardMarkup:
+    """Tombol pengingat. `jam_mulai` ('19.00') ikut di callback tunda; bot tidak menyimpan state."""
+    i = str(sesi_id)
+    return InlineKeyboardMarkup(
+        [
+            [
+                _t("Mulai", "pm", i),
+                _t("Tunda 1 jam", "pt", i, jam_mulai.replace(".", "")),
+                _t("Pindah hari", "ph", i),
+            ]
+        ]
+    )
+
+
+def pindah_hari(sesi_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[_t("Pindah hari", "ph", str(sesi_id))]])
+
+
+def peringatan(p: Peringatan) -> InlineKeyboardMarkup | None:
+    """Aksi untuk deadline yang kurang waktu: tambah jam, pakai hari libur, prioritaskan."""
+    tombol = []
+    if p.tambah_tanggal and p.tambah_menit and p.tambah_label:
+        tombol.append(_t(p.tambah_label, "kk", tanggal_data(p.tambah_tanggal), str(p.tambah_menit)))
+    if p.libur_tanggal and p.libur_label:
+        tombol.append(_t(p.libur_label, "kl", tanggal_data(p.libur_tanggal)))
+    if p.prioritas_label:
+        tombol.append(_t("Prioritaskan", "pr", str(p.deadline_id)))
+    return InlineKeyboardMarkup(_per_baris(tombol)) if tombol else None

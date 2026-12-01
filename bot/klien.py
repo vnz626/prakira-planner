@@ -16,10 +16,15 @@ import httpx
 
 from bot.model import (
     DaftarDeadline,
+    DaftarSesi,
+    HasilAksi,
+    HasilCatatSemua,
     HasilTautan,
+    Notifikasi,
     Pengaturan,
     RingkasanHari,
     RingkasanMinggu,
+    Sesi,
     WaktuLuang,
 )
 
@@ -149,4 +154,74 @@ class PrakiraClient:
     async def ubah_pengaturan(self, chat_id: int, **ubahan: Any) -> Pengaturan:
         return Pengaturan.dari_json(
             await self._minta("PATCH", "/api/bot/pengaturan", chat_id, json=ubahan)
+        )
+
+    # ------------------------------------------------------------------ catat sesi
+    async def sesi_belum_dicatat(self, chat_id: int) -> DaftarSesi:
+        return DaftarSesi.dari_json(
+            await self._minta("GET", "/api/bot/sesi-belum-dicatat", chat_id)
+        )
+
+    async def catat_semua(self, chat_id: int, tanggal: date) -> HasilCatatSemua:
+        data = await self._minta(
+            "POST", "/api/bot/catat-semua", chat_id, json={"tanggal": tanggal.isoformat()}
+        )
+        return HasilCatatSemua.dari_json(data)
+
+    async def catat_sesi(
+        self, chat_id: int, sesi_id: int, menit: int, persen: int | None = None
+    ) -> HasilAksi:
+        """Endpoint web PATCH /api/sesi/<id> (persen None = progres otomatis)."""
+        isi = {"catat": {"menit": menit, "persen": persen}}
+        return HasilAksi.dari_json(
+            await self._minta("PATCH", f"/api/sesi/{sesi_id}", chat_id, json=isi)
+        )
+
+    async def tidak_sempat(self, chat_id: int, sesi_id: int) -> HasilAksi:
+        isi = {"tidak_sempat": True}
+        return HasilAksi.dari_json(
+            await self._minta("PATCH", f"/api/sesi/{sesi_id}", chat_id, json=isi)
+        )
+
+    async def pindah_sesi(self, chat_id: int, sesi_id: int, tanggal: date, jam: str) -> HasilAksi:
+        isi = {"tanggal": tanggal.isoformat(), "jam_mulai": jam}
+        return HasilAksi.dari_json(
+            await self._minta("PATCH", f"/api/sesi/{sesi_id}", chat_id, json=isi)
+        )
+
+    async def pindah_hari(self, chat_id: int, sesi_id: int) -> Sesi | None:
+        data = await self._minta("POST", f"/api/bot/sesi/{sesi_id}/pindah-hari", chat_id)
+        return Sesi.dari_json(data["pengganti"]) if data.get("pengganti") else None
+
+    # ------------------------------------------------------------------ check-in dan peringatan
+    async def checkin(self, chat_id: int, **isi: Any) -> HasilAksi:
+        """Endpoint web POST /api/checkin: tidur, stres, dan/atau cerita."""
+        return HasilAksi.dari_json(await self._minta("POST", "/api/checkin", chat_id, json=isi))
+
+    async def tambah_kapasitas(self, chat_id: int, tanggal: date, menit: int) -> HasilAksi:
+        isi = {"tanggal": tanggal.isoformat(), "tambah_menit": menit}
+        return HasilAksi.dari_json(
+            await self._minta("POST", "/api/rencana/kapasitas", chat_id, json=isi)
+        )
+
+    async def buka_libur(self, chat_id: int, tanggal: date) -> HasilAksi:
+        isi = {"tanggal": tanggal.isoformat(), "buka_libur": True}
+        return HasilAksi.dari_json(
+            await self._minta("POST", "/api/rencana/kapasitas", chat_id, json=isi)
+        )
+
+    async def prioritaskan(self, chat_id: int, deadline_id: int) -> HasilAksi:
+        path = f"/api/deadline/{deadline_id}/prioritas"
+        return HasilAksi.dari_json(
+            await self._minta("POST", path, chat_id, json={"prioritas": True})
+        )
+
+    # ------------------------------------------------------------------ notifikasi
+    async def notifikasi(self) -> tuple[Notifikasi, ...]:
+        data = await self._minta("GET", "/api/bot/notifikasi")
+        return tuple(Notifikasi.dari_json(x) for x in data["notifikasi"])
+
+    async def notifikasi_terkirim(self, chat_id: int, kunci: str) -> None:
+        await self._minta(
+            "POST", "/api/bot/notifikasi/terkirim", json={"chat_id": chat_id, "kunci": kunci}
         )

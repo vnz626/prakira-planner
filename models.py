@@ -274,3 +274,19 @@ class PercobaanTautan(db.Model):
     chat_id = db.Column(db.BigInteger, primary_key=True)
     jumlah = db.Column(db.Integer, nullable=False, default=0)
     sejak = db.Column(db.DateTime, nullable=False, default=sekarang_wib)
+
+
+class NotifikasiTerkirim(db.Model):
+    """Penanda notifikasi bot yang sudah dikirim, supaya tidak dobel walau bot di-restart.
+
+    Kunci: "pagi:2026-12-02", "malam:2026-12-02", "mingguan:2026-12-06", "pengingat:sesi-42".
+    """
+
+    __tablename__ = "notifikasi_terkirim"
+    __table_args__ = (db.UniqueConstraint("user_id", "kunci", name="uq_notifikasi_user_kunci"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("profil.id"), nullable=False, index=True)
+    kunci = db.Column(db.String(80), nullable=False)
+    jenis = db.Column(db.String(20), nullable=False)
+    dikirim_pada = db.Column(db.DateTime, nullable=False, default=sekarang_wib)

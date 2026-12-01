@@ -138,7 +138,7 @@ def susun_cpsat(tugas, hari):
         kejar = bool(t.get("kejar", False))
         pilihan_hari = []
         for tgl, h in hari.items():
-            if tgl > t["akhir"]:
+            if tgl > t["akhir"] or tgl in t.get("hindari", ()):
                 continue
             selesai_maks = t["jam_akhir"] if tgl == t["akhir"] else None
             kap_blok = int(h["kapasitas"] // penjadwal.SLOT)

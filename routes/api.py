@@ -5,13 +5,14 @@ Endpoint khusus bot (/api/bot/*) ditambahkan di tahap bot Telegram.
 
 from datetime import datetime, timedelta
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
 from models import DEFAULT_USER_ID, Deadline, KapasitasKhusus, Kegiatan, SesiPersiapan, db
 from services import beban, ekstraksi, estimasi, insight, penjadwal, prediksi, progres, rencana, waktu
 from services import impor_krs
 from services import kegiatan as layanan_kegiatan
 from services import jadwal as layanan_jadwal
+from routes.otentikasi_bot import boleh_web_atau_bot
 from services.llm import LLMError
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
@@ -140,6 +141,7 @@ def pratinjau_sesi(id):
 
 
 @api_bp.route("/sesi/<int:id>", methods=["PATCH"])
+@boleh_web_atau_bot
 def ubah_sesi(id):
     """Mengubah satu sesi persiapan.
 
@@ -240,7 +242,7 @@ def ubah_sesi(id):
             return jsonify({"error": "Tidak ada yang diubah."}), 400
     except penjadwal.SesiError as e:
         db.session.rollback()
-        return jsonify({"error": str(e)}), 400
+        return jsonify({"error": str(e), "kode": e.kode}), 400
 
     return jsonify({
         "ok": True,
@@ -256,6 +258,7 @@ def ubah_sesi(id):
 
 
 @api_bp.route("/rencana/kapasitas", methods=["POST"])
+@boleh_web_atau_bot
 def tambah_kapasitas():
     """Menambah jam belajar atau membuka hari libur pada tanggal tertentu."""
     data = request.get_json(silent=True) or {}
@@ -302,6 +305,7 @@ def tambah_kapasitas():
 
 
 @api_bp.route("/deadline/<int:id>/prioritas", methods=["POST"])
+@boleh_web_atau_bot
 def atur_prioritas(id):
     """Menandai atau membatalkan prioritas pada deadline yang belum selesai."""
     d = Deadline.query.filter_by(id=id, user_id=DEFAULT_USER_ID).first()
@@ -359,6 +363,7 @@ def angka_teks(x):
 
 
 @api_bp.route("/checkin", methods=["POST"])
+@boleh_web_atau_bot
 def checkin():
     """Check-in hibrida: isian cepat (tidur, stres, centang sesi) dan/atau cerita bebas.
 
@@ -381,7 +386,8 @@ def checkin():
         return jsonify({"error": "sesi_selesai harus berupa daftar id sesi."}), 400
     if not cerita and tidur is None and stres is None and not sesi:
         return jsonify({"error": "Isi jam tidur, tingkat stres, atau ceritakan harimu dulu."}), 400
-    hasil = ekstraksi.proses_checkin(cerita=cerita, tidur=tidur, stres=stres, sesi_selesai=sesi, sumber="web")
+    sumber = "telegram" if g.get("dari_bot") else "web"
+    hasil = ekstraksi.proses_checkin(cerita=cerita, tidur=tidur, stres=stres, sesi_selesai=sesi, sumber=sumber)
     hasil["prakiraan"] = _prakiraan()
     return jsonify(hasil)
 
