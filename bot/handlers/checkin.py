@@ -7,7 +7,7 @@ from telegram.constants import ChatAction
 from telegram.ext import ContextTypes
 
 from bot import pesan, tombol
-from bot.handlers import ambil_klien, chat_id, kirim
+from bot.handlers import ambil_klien, chat_id, kirim, tambah
 from bot.handlers.galat import aman
 
 
@@ -49,10 +49,11 @@ async def cerita(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     Balasan ke pesan lain diperlakukan seperti teks bebas biasa."""
     if not balasan_untuk_cerita(update, context.bot.id):
-        await kirim(update, pesan.teks_belum_didukung())
+        await tambah.teks_bebas(update, context)
         return
     await update.effective_chat.send_action(ChatAction.TYPING)
     hasil = await ambil_klien(context).checkin(
         chat_id(update), cerita=update.effective_message.text
     )
     await kirim(update, pesan.balasan_server(hasil.pesan))
+    await tambah.kirim_konfirmasi(update, context, hasil)

@@ -12,10 +12,12 @@ from bot.model import (
     DaftarDeadline,
     Dicatat,
     HasilTautan,
+    Konfirmasi,
     NotifMingguan,
     NotifPagi,
     Pengaturan,
     Peringatan,
+    Pratinjau,
     RingkasanHari,
     RingkasanMinggu,
     Sesi,
@@ -35,6 +37,7 @@ PERINTAH = (
     ("luang", "Waktu kosong: /luang, /luang besok, /luang kamis, /luang minggu"),
     ("catat", "Catat sesi persiapan hari ini"),
     ("checkin", "Check-in tidur dan stres"),
+    ("tambah", "Tambah kegiatan atau deadline"),
     ("pengaturan", "Jam notifikasi dan jenis notifikasi"),
     ("bantuan", "Daftar perintah"),
     ("berhenti", "Putuskan tautan akun"),
@@ -236,10 +239,6 @@ def bukan_teks() -> str:
     return "Untuk sekarang, kirim teks atau gunakan perintah. Kirim /bantuan."
 
 
-def teks_belum_didukung() -> str:
-    return "Untuk sekarang, gunakan perintah. Kirim /bantuan untuk daftarnya."
-
-
 # ---------------------------------------------------------------------------
 # Tahap 2: catat sesi
 # ---------------------------------------------------------------------------
@@ -374,3 +373,77 @@ def dipindah_ke(s: Sesi | None) -> str:
 
 def ditunda_ke(jam: str) -> str:
     return f"Ditunda ke {jam}."
+
+
+# ---------------------------------------------------------------------------
+# Tahap 3: teks bebas dan /tambah
+# ---------------------------------------------------------------------------
+
+JUDUL_PRATINJAU = {"kegiatan": "Kegiatan baru", "deadline": "Deadline baru"}
+
+
+def contoh_tambah() -> str:
+    return "Tulis kegiatan atau deadline-nya, misalnya: rapat BEM kamis jam 7 malam di sekre."
+
+
+def tanya_jenis(teks: str) -> str:
+    return f"Mau dicatat sebagai apa?\n<i>{fmt.escape(teks)}</i>"
+
+
+def _gabung(daftar: tuple[str, ...]) -> str:
+    """('a',) -> 'a'; ('a', 'b', 'c') -> 'a, b dan c'."""
+    return daftar[0] if len(daftar) == 1 else f"{', '.join(daftar[:-1])} dan {daftar[-1]}"
+
+
+def pratinjau(p: Pratinjau) -> str:
+    """Konfirmasi sebelum disimpan: judul, keterangan, waktu, lalu detail sesuai jenis."""
+    waktu = fmt.escape(p.waktu)
+    if p.perlu_dicek:
+        waktu += f" ({fmt.escape(_gabung(p.perlu_dicek))} perlu dicek)"
+    baris = [
+        f"<b>{JUDUL_PRATINJAU.get(p.jenis, 'Draf')}</b>",
+        f"{fmt.escape(p.judul)} · {fmt.escape(p.keterangan)}",
+        waktu,
+    ]
+    if p.jenis == "kegiatan":
+        tingkat = f"Tingkat {fmt.escape(p.tingkat or 'normal')}"
+        baris.append(f"{fmt.escape(p.tempat)} · {tingkat}" if p.tempat else tingkat)
+    elif p.estimasi:
+        baris.append(f"Perkiraan waktu {fmt.escape(p.estimasi.replace('.', ','))} jam")
+    baris += [fmt.escape(b) for b in p.bentrok]
+    if p.alasan:
+        baris.append(fmt.escape(p.alasan))
+    return "\n".join(baris)
+
+
+def pratinjau_dengan_tautan(p: Pratinjau, url: str) -> str:
+    """Alamat web lokal tidak bisa jadi tombol: tautan "Ubah di web" ditulis di pesan."""
+    return dengan_tautan(pratinjau(p), "Ubah di web", url)
+
+
+def tidak_terbaca() -> str:
+    return "Belum bisa membaca teksnya. Tambahkan lewat web, ya."
+
+
+def draf_kedaluwarsa() -> str:
+    return "Draf ini sudah kedaluwarsa. Kirim ulang teksnya."
+
+
+def draf_sudah_diproses() -> str:
+    return "Draf ini sudah disimpan atau dibatalkan."
+
+
+def draf_dibatalkan() -> str:
+    return "Dibatalkan. Tidak ada yang disimpan."
+
+
+def konfirmasi_progres(k: Konfirmasi) -> str:
+    persen = f", {k.persen}%" if k.persen is not None else ""
+    return (
+        f'Progres "{fmt.escape(k.sebutan)}" ({fmt.durasi(k.menit)}{persen}) '
+        f"untuk <b>{fmt.escape(k.judul)}</b>?"
+    )
+
+
+def progres_tidak_dicatat() -> str:
+    return "Oke, progres itu tidak dicatat."

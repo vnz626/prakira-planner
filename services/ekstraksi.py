@@ -345,6 +345,39 @@ def proses_checkin(cerita="", tidur=None, stres=None, sesi_selesai=(), sumber="w
 # ---------------------------------------------------------------------------
 
 PESAN_KEGIATAN_GAGAL = "Belum bisa membaca teksnya, isi form di bawah ya."
+
+# "kamis", "jumat depan"; "minggu" yang diikuti depan/ini/lalu berarti pekan, bukan hari Minggu
+_POLA_HARI = re.compile(
+    r"\b(senin|selasa|rabu|kamis|jum'?at|sabtu|minggu)\b(?!\s+(?:ini|lalu|kemarin))(?:\s+(depan))?",
+    re.IGNORECASE,
+)
+_NAMA_HARI_KECIL = ["senin", "selasa", "rabu", "kamis", "jumat", "sabtu", "minggu"]
+
+
+def koreksi_tanggal(teks, tanggal_iso, hari_ini):
+    """LLM kecil kadang salah menghitung tanggal dari nama hari ("kamis" -> Selasa depan).
+
+    Kalau teks menyebut tepat satu nama hari dan tanggal dari LLM jatuh di hari lain, tanggal
+    diganti dengan kemunculan terdekat hari itu mulai hari ini ("depan": setelah hari ini).
+    """
+    from datetime import date, timedelta
+
+    sebut = [m for m in _POLA_HARI.finditer(str(teks or ""))
+             if not (m.group(1).lower() == "minggu" and m.group(2))]
+    if len(sebut) != 1:
+        return tanggal_iso
+    hari = _NAMA_HARI_KECIL.index(sebut[0].group(1).lower().replace("'", ""))
+    try:
+        if tanggal_iso and date.fromisoformat(str(tanggal_iso)[:10]).weekday() == hari:
+            return tanggal_iso
+    except ValueError:
+        pass
+    selisih = (hari - hari_ini.weekday()) % 7
+    if selisih == 0 and sebut[0].group(2):
+        selisih = 7
+    return (hari_ini + timedelta(days=selisih)).isoformat()
+
+
 DURASI_DEFAULT = 120  # menit, kalau jam selesai tidak disebut
 
 
@@ -434,4 +467,80 @@ def ekstrak_kegiatan(teks, hari_ini):
     except llm.LLMError as e:
         log.warning("Ekstraksi kegiatan gagal: %s", e)
         return None
+    if isinstance(data, dict) and data.get("berulang") != "mingguan":
+        data["tanggal"] = koreksi_tanggal(teks, data.get("tanggal"), hari_ini)
     return rapikan_kegiatan(data, hari_ini)
+
+
+# ---------------------------------------------------------------------------
+# Ketik cepat deadline (bot Telegram)
+# ---------------------------------------------------------------------------
+
+JAM_TENGGAT_DEFAULT = "23:59"  # kalau jam tenggat tidak disebut
+BOBOT_DEFAULT = 2
+BATAS_TEKS_KETIK = 300
+
+
+def rapikan_deadline(data, hari_ini, user_id=DEFAULT_USER_ID):
+    """Jawaban LLM -> isian form deadline (tanpa menyimpan), seperti rapikan_kegiatan.
+
+    Isian yang tidak valid dikosongkan dan dicatat di "perlu_dicek". Perkiraan waktu diisi dari
+    saran estimasi (patokan jenis x bobot, disesuaikan riwayat).
+    """
+    from datetime import datetime
+
+    from services import estimasi
+
+    if not isinstance(data, dict):
+        return None
+    perlu = []
+    judul = " ".join(str(data.get("judul") or "").split())[:150]
+    kategori = data.get("kategori") if data.get("kategori") in layanan_kegiatan.KATEGORI else "akademik"
+    jenis = data.get("jenis") if data.get("jenis") in estimasi.JENIS else "tugas"
+    tempat = data.get("tempat") if data.get("tempat") in ("kelas", "kegiatan", "kumpul") else "kumpul"
+    if tempat == "kelas" and kategori != "akademik":
+        tempat = "kumpul"
+    bobot = data.get("bobot") if type(data.get("bobot")) is int and data["bobot"] in estimasi.BOBOT else BOBOT_DEFAULT
+    if not judul:
+        perlu.append("judul")
+
+    tanggal = None
+    try:
+        tanggal = datetime.strptime(str(data.get("tanggal") or "")[:10], "%Y-%m-%d").date()
+    except ValueError:
+        tanggal = None
+    if tanggal is None or tanggal < hari_ini:
+        tanggal = None
+        perlu.append("tanggal")
+    try:
+        jam = datetime.strptime(str(data.get("jam") or "").strip(), "%H:%M").strftime("%H:%M")
+    except ValueError:
+        jam = JAM_TENGGAT_DEFAULT
+        if tempat == "kumpul":
+            perlu.append("jam")
+    return {
+        "judul": judul, "kategori": kategori, "jenis": jenis, "tempat": tempat, "bobot": bobot,
+        "tanggal": tanggal.isoformat() if tanggal else None, "jam": jam,
+        "estimasi_jam": estimasi.saran_estimasi(jenis, bobot, user_id)["saran"],
+        "perlu_dicek": perlu,
+    }
+
+
+def ekstrak_deadline(teks, hari_ini, user_id=DEFAULT_USER_ID):
+    """LLM -> {"judul", "kategori", "jenis", "tempat", "bobot", "tanggal", "jam", "estimasi_jam",
+    "perlu_dicek"}. Divalidasi seperti ekstrak_kegiatan; None kalau LLM gagal."""
+    teks = " ".join(str(teks or "").split())[:BATAS_TEKS_KETIK]
+    if not teks:
+        return None
+    hari_teks = f"{layanan_kegiatan.NAMA_HARI[hari_ini.weekday()]}, {hari_ini.isoformat()}"
+    try:
+        data, _ = llm.chat_json(
+            [{"role": "system", "content": llm.PROMPT_DEADLINE},
+             {"role": "user", "content": f"Hari ini: {hari_teks}\nKalimat: {teks}"}],
+            temperature=0, max_tokens=300, timeout=10, reasoning_effort="low", max_retries=0)
+    except llm.LLMError as e:
+        log.warning("Ekstraksi deadline gagal: %s", e)
+        return None
+    if isinstance(data, dict):
+        data["tanggal"] = koreksi_tanggal(teks, data.get("tanggal"), hari_ini)
+    return rapikan_deadline(data, hari_ini, user_id)

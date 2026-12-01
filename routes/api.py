@@ -3,7 +3,7 @@
 Endpoint khusus bot (/api/bot/*) ditambahkan di tahap bot Telegram.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from flask import Blueprint, g, jsonify, request
 
@@ -393,6 +393,7 @@ def checkin():
 
 
 @api_bp.route("/checkin/progres", methods=["POST"])
+@boleh_web_atau_bot
 def konfirmasi_progres():
     """Jawaban "ya, ini untuk deadline itu": {"deadline_id": 3, "menit": 120, "persen": null}"""
     data = request.get_json(silent=True) or {}
@@ -478,15 +479,7 @@ def _susun_dan_jelaskan(pesan):
 
 
 def _bentrok(data, kecuali_id=None):
-    hari_ini = waktu.hari_ini()
-    jadwal = layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif())
-    if data["berulang"] == "sekali":
-        mulai = selesai = data["tanggal"]
-    else:
-        mulai = max(hari_ini, data["berlaku_mulai"] or hari_ini)
-        selesai = mulai + timedelta(days=6)
-    lain = layanan_kegiatan.kemunculan_kegiatan(DEFAULT_USER_ID, mulai, selesai)
-    return layanan_kegiatan.bentrok(data, jadwal, lain, kecuali_id)
+    return layanan_kegiatan.bentrok_isian(data, waktu.hari_ini(), DEFAULT_USER_ID, kecuali_id)
 
 
 @api_bp.route("/kegiatan")

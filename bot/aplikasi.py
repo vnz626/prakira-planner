@@ -25,6 +25,7 @@ from bot.handlers import (
     lihat,
     notifikasi,
     pengaturan,
+    tambah,
 )
 from bot.handlers.galat import tangani_galat
 from bot.klien import PrakiraClient
@@ -60,6 +61,7 @@ def daftarkan_handler(app: Application) -> None:
         "pengaturan": pengaturan.pengaturan,
         "catat": catat.catat,
         "checkin": checkin.checkin,
+        "tambah": tambah.tambah,
     }
     for nama, fungsi in perintah.items():
         app.add_handler(CommandHandler(nama, fungsi))
@@ -71,6 +73,8 @@ def daftarkan_handler(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(checkin.tombol_checkin, pattern=r"^k[ts]:"))
     app.add_handler(CallbackQueryHandler(notifikasi.tombol_pengingat, pattern=r"^p[mth]:"))
     app.add_handler(CallbackQueryHandler(notifikasi.tombol_peringatan, pattern=r"^(kk|kl|pr):"))
+    app.add_handler(CallbackQueryHandler(tambah.tombol_draf, pattern=r"^d[jsb]:"))
+    app.add_handler(CallbackQueryHandler(tambah.tombol_progres, pattern=r"^p[jn]:"))
     app.add_handler(
         MessageHandler(
             filters.TEXT & filters.Regex("^" + akun.POLA_KODE.pattern + "$") & ~filters.COMMAND,
@@ -79,7 +83,7 @@ def daftarkan_handler(app: Application) -> None:
     )
     app.add_handler(MessageHandler(filters.COMMAND, akun.tidak_dikenal))
     app.add_handler(MessageHandler(filters.REPLY & filters.TEXT & ~filters.COMMAND, checkin.cerita))
-    app.add_handler(MessageHandler(filters.TEXT, akun.teks_bebas))
+    app.add_handler(MessageHandler(filters.TEXT, tambah.teks_bebas))
     app.add_handler(MessageHandler(~filters.TEXT, akun.bukan_teks))
     app.add_error_handler(tangani_galat)
 

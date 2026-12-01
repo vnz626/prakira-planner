@@ -81,8 +81,3 @@ async def tidak_dikenal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
 async def bukan_teks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await kirim(update, pesan.bukan_teks())
-
-
-async def teks_bebas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Teks bebas baru didukung di tahap 3 (/tambah); untuk sekarang arahkan ke perintah."""
-    await kirim(update, pesan.teks_belum_didukung())

@@ -503,6 +503,12 @@
     const data = JSON.parse(dialogDl.dataset.isi);
     bukaDeadline(data, false);
   }
+  // Draf dari bot Telegram ("Ubah di web"): dialog deadline dibuka dengan isian hasil bacaan
+  const isianDraf = document.getElementById("isian-draf");
+  if (isianDraf) {
+    const draf = JSON.parse(isianDraf.textContent);
+    if (draf.jenis === "deadline") bukaDeadline(draf.isi, false);
+  }
   const editParam = new URLSearchParams(location.search).get("edit");
   if (editParam) {
     const tombolEdit = Array.from(document.querySelectorAll("[data-deadline]"))

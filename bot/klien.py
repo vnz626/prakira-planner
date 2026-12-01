@@ -22,6 +22,7 @@ from bot.model import (
     HasilTautan,
     Notifikasi,
     Pengaturan,
+    Pratinjau,
     RingkasanHari,
     RingkasanMinggu,
     Sesi,
@@ -31,6 +32,8 @@ from bot.model import (
 log = logging.getLogger(__name__)
 
 TIMEOUT_DETIK = 10.0
+# Permintaan yang menunggu LLM di server (baca draf, cerita): LLM sendiri dibatasi 10 detik
+TIMEOUT_LLM_DETIK = 30.0
 ULANG_GET = 2
 JEDA_ULANG_DETIK = 0.5
 HEADER_TOKEN = "X-Prakira-Bot-Token"
@@ -76,6 +79,7 @@ class PrakiraClient:
         chat_id: int | None = None,
         params: dict[str, Any] | None = None,
         json: dict[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> Any:
         kepala = {HEADER_TOKEN: self._rahasia}
         if chat_id is not None:
@@ -84,7 +88,12 @@ class PrakiraClient:
         for ke in range(1, percobaan + 1):
             try:
                 respons = await self._http.request(
-                    metode, path, params=params, json=json, headers=kepala
+                    metode,
+                    path,
+                    params=params,
+                    json=json,
+                    headers=kepala,
+                    timeout=timeout or httpx.USE_CLIENT_DEFAULT,
                 )
             except httpx.HTTPError as e:
                 log.warning(
@@ -196,7 +205,18 @@ class PrakiraClient:
     # ------------------------------------------------------------------ check-in dan peringatan
     async def checkin(self, chat_id: int, **isi: Any) -> HasilAksi:
         """Endpoint web POST /api/checkin: tidur, stres, dan/atau cerita."""
-        return HasilAksi.dari_json(await self._minta("POST", "/api/checkin", chat_id, json=isi))
+        return HasilAksi.dari_json(
+            await self._minta("POST", "/api/checkin", chat_id, json=isi, timeout=TIMEOUT_LLM_DETIK)
+        )
+
+    async def konfirmasi_progres(
+        self, chat_id: int, deadline_id: int, menit: int, persen: int | None
+    ) -> HasilAksi:
+        """Endpoint web POST /api/checkin/progres: progres dari cerita yang sudah dipastikan."""
+        isi = {"deadline_id": deadline_id, "menit": menit, "persen": persen}
+        return HasilAksi.dari_json(
+            await self._minta("POST", "/api/checkin/progres", chat_id, json=isi)
+        )
 
     async def tambah_kapasitas(self, chat_id: int, tanggal: date, menit: int) -> HasilAksi:
         isi = {"tanggal": tanggal.isoformat(), "tambah_menit": menit}
@@ -215,6 +235,30 @@ class PrakiraClient:
         return HasilAksi.dari_json(
             await self._minta("POST", path, chat_id, json={"prioritas": True})
         )
+
+    # ------------------------------------------------------------------ draf teks bebas
+    async def buat_draf(self, chat_id: int, teks: str) -> int:
+        """Teks bebas disimpan sebagai draf di server; bot hanya memegang id-nya."""
+        data = await self._minta("POST", "/api/bot/draf", chat_id, json={"teks": teks})
+        return int(data["id"])
+
+    async def baca_draf(self, chat_id: int, draf_id: int, jenis: str) -> Pratinjau:
+        """Server membaca teks sebagai kegiatan/deadline (LLM) dan mengembalikan pratinjau."""
+        data = await self._minta(
+            "PATCH", f"/api/bot/draf/{draf_id}", chat_id, json={"jenis": jenis},
+            timeout=TIMEOUT_LLM_DETIK,
+        )  # fmt: skip
+        return Pratinjau.dari_json(data)
+
+    async def simpan_draf(self, chat_id: int, draf_id: int, jenis: str | None = None) -> HasilAksi:
+        isi = {"jenis": jenis} if jenis else {}
+        path = f"/api/bot/draf/{draf_id}/simpan"
+        return HasilAksi.dari_json(
+            await self._minta("POST", path, chat_id, json=isi, timeout=TIMEOUT_LLM_DETIK)
+        )
+
+    async def batal_draf(self, chat_id: int, draf_id: int) -> None:
+        await self._minta("DELETE", f"/api/bot/draf/{draf_id}", chat_id)
 
     # ------------------------------------------------------------------ notifikasi
     async def notifikasi(self) -> tuple[Notifikasi, ...]:

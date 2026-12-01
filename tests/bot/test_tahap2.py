@@ -261,9 +261,11 @@ async def test_cerita_hanya_dari_balasan_ajakan():
 
     lain = SimpleNamespace(from_user=SimpleNamespace(id=999), text="Tidur semalam?")
     update = buat_update(teks="halo", balas=lain)
-    context = buat_context(checkin={})
+    context = buat_context(checkin={}, buat_draf={"return_value": 18})
     await checkin.cerita(update, context)
     context.bot_data["klien"].checkin.assert_not_awaited()
+    # Balasan ke pesan lain = teks bebas: ditanya jenisnya
+    assert update.effective_message.reply_text.call_args.args[0] == pesan.tanya_jenis("halo")
 
 
 async def test_tunda_slot_tidak_kosong(monkeypatch):

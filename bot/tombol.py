@@ -55,6 +55,11 @@ POLA = {
     "kk": re.compile(r"(\d{8}):(\d{1,3})"),
     "kl": re.compile(r"(\d{8})"),
     "pr": re.compile(r"(\d{1,9})"),
+    "dj": re.compile(r"([kdc]):(\d{1,9})"),
+    "ds": re.compile(r"(\d{1,9})"),
+    "db": re.compile(r"(\d{1,9})"),
+    "pj": re.compile(r"(\d{1,9}):(\d{1,4}):(-1|\d{1,3})"),
+    "pn": re.compile(r"(\d{1,9})"),
 }
 
 
@@ -291,3 +296,41 @@ def peringatan(p: Peringatan) -> InlineKeyboardMarkup | None:
     if p.prioritas_label:
         tombol.append(_t("Prioritaskan", "pr", str(p.deadline_id)))
     return InlineKeyboardMarkup(_per_baris(tombol)) if tombol else None
+
+
+# ---------------------------------------------------------------------------
+# Tahap 3: draf teks bebas dan konfirmasi progres dari cerita
+# ---------------------------------------------------------------------------
+
+# Huruf jenis draf di callback_data
+JENIS_DRAF = {"k": "kegiatan", "d": "deadline", "c": "cerita"}
+PERSEN_KOSONG = -1
+
+
+def jenis_draf(draf_id: int) -> InlineKeyboardMarkup:
+    i = str(draf_id)
+    return InlineKeyboardMarkup(
+        [
+            [_t("Kegiatan", "dj", "k", i), _t("Deadline", "dj", "d", i)],
+            [_t("Cerita hari ini", "dj", "c", i)],
+            [_t("Batal", "db", i)],
+        ]
+    )
+
+
+def url_draf(web_url: str, draf_id: int) -> str:
+    """Halaman Rencana dengan dialog kegiatan/deadline yang terisi dari draf."""
+    return f"{web_url}/rencana?draf={draf_id}"
+
+
+def pratinjau(draf_id: int, bisa_disimpan: bool, web_url: str) -> InlineKeyboardMarkup:
+    i = str(draf_id)
+    simpan = [_t("Simpan", "ds", i)] if bisa_disimpan else []
+    web = _tombol_web("Ubah di web", url_draf(web_url, draf_id))
+    return InlineKeyboardMarkup([[*simpan, *web, _t("Batal", "db", i)]])
+
+
+def konfirmasi_progres(deadline_id: int, menit: int, persen: int | None) -> InlineKeyboardMarkup:
+    p = str(PERSEN_KOSONG if persen is None else persen)
+    d = str(deadline_id)
+    return InlineKeyboardMarkup([[_t("Benar", "pj", d, str(menit), p), _t("Bukan", "pn", d)]])

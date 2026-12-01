@@ -290,3 +290,26 @@ class NotifikasiTerkirim(db.Model):
     kunci = db.Column(db.String(80), nullable=False)
     jenis = db.Column(db.String(20), nullable=False)
     dikirim_pada = db.Column(db.DateTime, nullable=False, default=sekarang_wib)
+
+
+class DrafBot(db.Model):
+    """Teks bebas dari bot yang menunggu konfirmasi pengguna (kedaluwarsa 15 menit).
+
+    status: menunggu -> tersimpan | batal. Bot tidak menyimpan teksnya; tombol hanya membawa id draf.
+    """
+
+    __tablename__ = "draf_bot"
+    # Id tidak boleh dipakai ulang setelah draf kedaluwarsa dihapus: tombol lama membawa id draf
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("profil.id"), nullable=False, index=True)
+    jenis = db.Column(db.String(10))  # kegiatan / deadline / cerita; kosong sampai pengguna memilih
+    teks = db.Column(db.Text, nullable=False)
+    data = db.Column(db.JSON)  # isian hasil ekstraksi
+    status = db.Column(db.String(10), nullable=False, default="menunggu", server_default="menunggu")
+    dibuat = db.Column(db.DateTime, nullable=False, default=sekarang_wib)
+    kedaluwarsa = db.Column(db.DateTime, nullable=False)
+
+    def __repr__(self):
+        return f"<DrafBot {self.id} {self.jenis} {self.status}>"

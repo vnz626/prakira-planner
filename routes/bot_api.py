@@ -11,10 +11,14 @@ from datetime import date, datetime
 
 from flask import Blueprint, g, request
 
-from models import Profil, SesiPersiapan
+from models import Deadline, DrafBot, Profil, SesiPersiapan, db
+from routes.main import ValidasiError
 from routes.otentikasi_bot import galat, ok, wajib_bot, wajib_rahasia
+from routes.rencana import validasi_deadline
 from services import bot as layanan_bot
-from services import notifikasi, penjadwal, rencana, waktu
+from services import draf as layanan_draf
+from services import ekstraksi, estimasi, notifikasi, penjadwal, rencana, waktu
+from services import kegiatan as layanan_kegiatan
 
 bot_api_bp = Blueprint("bot_api", __name__, url_prefix="/api/bot")
 
@@ -194,4 +198,137 @@ def notifikasi_terkirim():
     if profil is None or not kunci or len(kunci) > KUNCI_MAKS:
         return galat("validasi", "chat_id atau kunci tidak dikenal.")
     notifikasi.tandai_terkirim(profil.id, kunci)
+    return ok()
+
+
+# ---------------------------------------------------------------------------
+# Draf teks bebas: buat -> pilih jenis (dibaca) -> simpan / batal
+# ---------------------------------------------------------------------------
+
+
+def _ambil_draf(id: int) -> DrafBot:
+    return layanan_draf.ambil(g.user_id, id, waktu.sekarang())
+
+
+def _galat_validasi(fungsi) -> str | None:
+    """Pesan galat validasi (untuk pratinjau), atau None kalau isian siap disimpan."""
+    try:
+        fungsi()
+    except (layanan_kegiatan.KegiatanError, ValidasiError) as e:
+        return str(e)
+    return None
+
+
+def _pratinjau(draf: DrafBot) -> dict:
+    hari_ini = waktu.hari_ini()
+    if draf.jenis == "kegiatan":
+        isian = layanan_draf.isian_kegiatan(draf, hari_ini)
+        bentrok: list[str] = []
+        try:
+            data = layanan_kegiatan.validasi_kegiatan(isian, hari_ini)
+            bentrok = layanan_kegiatan.bentrok_isian(data, hari_ini, g.user_id)
+            galat_isian = None
+        except layanan_kegiatan.KegiatanError as e:
+            galat_isian = str(e)
+        return layanan_draf.pratinjau_kegiatan(draf, bentrok, galat_isian)
+    isian = layanan_draf.isian_deadline(draf)
+    return layanan_draf.pratinjau_deadline(draf, _galat_validasi(lambda: validasi_deadline(isian)))
+
+
+@bot_api_bp.post("/draf")
+@wajib_bot
+def buat_draf():
+    """{teks} -> draf baru (belum ada jenis); bot lalu menanyakan jenisnya."""
+    teks = (request.get_json(silent=True) or {}).get("teks")
+    try:
+        draf = layanan_draf.buat(g.user_id, teks, waktu.sekarang())
+    except layanan_draf.DrafError as e:
+        return galat(e.kode, str(e))
+    return ok({"id": draf.id}, 201)
+
+
+@bot_api_bp.patch("/draf/<int:id>")
+@wajib_bot
+def baca_draf(id: int):
+    """{jenis: kegiatan|deadline} -> teks dibaca, kembalikan pratinjau untuk dikonfirmasi."""
+    jenis = (request.get_json(silent=True) or {}).get("jenis")
+    try:
+        draf = _ambil_draf(id)
+        if jenis == "cerita":
+            raise layanan_draf.DrafError("Cerita langsung disimpan lewat /simpan.")
+        layanan_draf.baca(draf, jenis, waktu.hari_ini())
+    except layanan_draf.DrafError as e:
+        return galat(e.kode, str(e))
+    return ok(_pratinjau(draf))
+
+
+def _simpan_kegiatan(draf: DrafBot) -> dict:
+    data = layanan_kegiatan.validasi_kegiatan(
+        layanan_draf.isian_kegiatan(draf, waktu.hari_ini()), waktu.hari_ini()
+    )
+    layanan_kegiatan.simpan_baru(data, g.user_id)
+    db.session.commit()
+    geser = penjadwal.susun_rencana(g.user_id)["dipindah"]
+    return {"pesan": f"Tersimpan. {geser} sesi persiapan digeser." if geser else "Tersimpan."}
+
+
+def _simpan_deadline(draf: DrafBot) -> dict:
+    if draf.data.get("tempat") != "kumpul":
+        raise ValidasiError(layanan_draf.ALASAN_DI_WEB)
+    item = Deadline(user_id=g.user_id, **validasi_deadline(layanan_draf.isian_deadline(draf)))
+    db.session.add(item)
+    db.session.commit()
+    hasil = penjadwal.susun_rencana(g.user_id)
+    kurang = next((k for k in hasil["kurang"] if k["deadline_id"] == item.id), None)
+    jumlah = sum(1 for s in hasil["sesi"] if s["deadline_id"] == item.id)
+    if kurang:
+        jam = estimasi.angka(kurang["kurang_jam"])
+        return {"pesan": f"Tersimpan, tapi masih kurang {jam} jam sebelum tenggat."}
+    return {"pesan": f"Tersimpan. {jumlah} sesi persiapan disusun." if jumlah else "Tersimpan."}
+
+
+def _simpan_cerita(draf: DrafBot) -> dict:
+    hasil = ekstraksi.proses_checkin(cerita=draf.teks, sumber="telegram", user_id=g.user_id)
+    konfirmasi = [
+        {"deadline_id": k["kandidat"][0]["deadline_id"], "judul": k["kandidat"][0]["judul"],
+         "sebutan": k["sebutan"], "menit": k["menit"], "persen": k["persen"]}
+        for k in hasil["konfirmasi"] if k.get("kandidat")
+    ]  # fmt: skip
+    return {"pesan": hasil["balasan"], "konfirmasi": konfirmasi}
+
+
+SIMPAN = {"kegiatan": _simpan_kegiatan, "deadline": _simpan_deadline, "cerita": _simpan_cerita}
+
+
+@bot_api_bp.post("/draf/<int:id>/simpan")
+@wajib_bot
+def simpan_draf(id: int):
+    """{jenis?} -> simpan draf sebagai kegiatan/deadline, atau kirim sebagai cerita check-in.
+
+    Cerita tidak perlu pratinjau: memilih "Cerita hari ini" sudah merupakan konfirmasinya.
+    """
+    jenis = (request.get_json(silent=True) or {}).get("jenis")
+    try:
+        draf = _ambil_draf(id)
+        if jenis == "cerita":
+            draf.jenis = "cerita"
+        if draf.jenis not in SIMPAN:
+            raise layanan_draf.DrafError("Pilih dulu jenisnya.")
+        hasil = SIMPAN[draf.jenis](draf)
+    except layanan_draf.DrafError as e:
+        return galat(e.kode, str(e))
+    except (layanan_kegiatan.KegiatanError, ValidasiError) as e:
+        db.session.rollback()
+        return galat("validasi", str(e))
+    layanan_draf.tandai(draf, layanan_draf.STATUS_TERSIMPAN)
+    return ok(hasil)
+
+
+@bot_api_bp.delete("/draf/<int:id>")
+@wajib_bot
+def batal_draf(id: int):
+    try:
+        layanan_draf.tandai(_ambil_draf(id), layanan_draf.STATUS_BATAL)
+    except layanan_draf.DrafError as e:
+        return galat(e.kode, str(e))
     return ok()

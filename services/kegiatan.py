@@ -296,6 +296,21 @@ def bentrok(data, kuliah, kemunculan, kecuali_id=None):
 # Penyimpanan
 # ---------------------------------------------------------------------------
 
+def bentrok_isian(data, hari_ini, user_id=DEFAULT_USER_ID, kecuali_id=None):
+    """Peringatan bentrok untuk isian yang sudah divalidasi, dengan kuliah semester aktif dan
+    kegiatan lain (sekali: di tanggalnya; mingguan: seminggu pertama berlakunya)."""
+    from services import jadwal as layanan_jadwal
+
+    jadwal = layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif())
+    if data["berulang"] == "sekali":
+        mulai = selesai = data["tanggal"]
+    else:
+        mulai = max(hari_ini, data["berlaku_mulai"] or hari_ini)
+        selesai = mulai + timedelta(days=6)
+    lain = kemunculan_kegiatan(user_id, mulai, selesai)
+    return bentrok(data, jadwal, lain, kecuali_id)
+
+
 def simpan_baru(data, user_id=DEFAULT_USER_ID):
     k = Kegiatan(user_id=user_id, **data)
     db.session.add(k)

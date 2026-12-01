@@ -223,3 +223,20 @@ PROMPT_KEGIATAN = """Ubah kalimat mahasiswa tentang kegiatan non-kuliah menjadi 
 - tingkat: berat (rapat panjang, hari H acara, shift kerja), ringan (kumpul singkat, santai),
   memulihkan (olahraga, hobi), selain itu normal.
 Balas hanya JSON."""
+
+
+PROMPT_DEADLINE = """Ubah kalimat mahasiswa tentang tenggat (tugas, kuis, ujian, laporan, proposal) menjadi JSON persis:
+{"judul":"","kategori":"akademik","jenis":"tugas","tempat":"kumpul","tanggal":null,"jam":null,"bobot":2}
+
+- judul: nama tenggat singkat, huruf awal kapital, tanpa waktu ("Laporan Praktikum Basis Data").
+- kategori: akademik (kuliah, matkul, dosen, praktikum), atau untuk tenggat non-kuliah: organisasi
+  (proposal, LPJ, panitia), kerja, ukm, pribadi.
+- jenis: tugas, kuis, presentasi, ujian (UTS/UAS/ujian), atau praktikum. Tenggat non-akademik biasanya tugas
+  atau presentasi.
+- tempat: "kelas" jika dikerjakan/dikumpulkan saat pertemuan kuliah ("kuis di kelas", "presentasi pas kuliah"),
+  "kegiatan" jika berlangsung saat sebuah kegiatan ("presentasi di rapat"), selain itu "kumpul".
+- tanggal: YYYY-MM-DD, dihitung dari hari ini yang diberikan (hari yang disebut = kemunculan terdekat mulai hari ini,
+  "minggu depan" = 7 hari lagi). null jika tidak disebut.
+- jam: HH:MM 24 jam jika disebut ("jam 11 malam" = 23:00), selain itu null.
+- bobot: 1 ringan, 2 sedang, 3 berat (UAS, laporan besar, tugas besar = 3; kuis kecil = 1).
+Balas hanya JSON."""

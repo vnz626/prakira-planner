@@ -24,6 +24,9 @@ KALIMAT_GALAT: dict[str, Callable[[], str]] = {
     "sudah_berubah": pesan.data_berubah,
     "kode_salah": pesan.kode_salah,
     "terlalu_banyak_percobaan": pesan.terlalu_banyak_percobaan,
+    "draf_kedaluwarsa": pesan.draf_kedaluwarsa,
+    "sudah_disimpan": pesan.draf_sudah_diproses,
+    "tidak_terbaca": pesan.tidak_terbaca,
 }
 
 

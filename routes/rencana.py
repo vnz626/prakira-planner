@@ -10,6 +10,7 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, u
 from models import DEFAULT_USER_ID, Deadline, JadwalKuliah, Kegiatan, db
 from routes.main import ValidasiError, ambil_angka, ambil_tanggal
 from services import beban, estimasi, penjadwal, rencana, waktu
+from services import draf as layanan_draf
 from services import jadwal as layanan_jadwal
 from services import kegiatan as layanan_kegiatan
 from services.jadwal import NAMA_HARI
@@ -260,7 +261,15 @@ def lama():
 
 @rencana_bp.route("/rencana")
 def halaman():
-    return render_rencana()
+    """?draf=<id> (tombol "Ubah di web" dari bot) membuka dialog kegiatan/deadline yang terisi."""
+    draf_id = request.args.get("draf", type=int)
+    if draf_id is None:
+        return render_rencana()
+    isian = layanan_draf.isian_web(DEFAULT_USER_ID, draf_id, waktu.sekarang())
+    if isian is None:
+        flash("Draf dari Telegram sudah kedaluwarsa. Kirim ulang teksnya, atau isi di sini.", "error")
+        return render_rencana()
+    return render_rencana(dialog={"nama": "draf", "jenis": isian["nama"], "isi": isian["isi"]})
 
 
 @rencana_bp.route("/rencana/susun", methods=["POST"])

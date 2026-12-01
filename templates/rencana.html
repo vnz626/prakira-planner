@@ -385,6 +385,7 @@ kelas_tinggi: "" = nama 2 baris + jam/ruang, "pendek" = nama 1 baris + jam, "min
   </div>
 </details>
 <script type="application/json" id="data-kegiatan">{{ kegiatan_json|tojson }}</script>
+{% if dialog and dialog.nama == 'draf' %}<script type="application/json" id="isian-draf">{{ {"jenis": dialog.jenis, "isi": dialog.isi}|tojson }}</script>{% endif %}
 
 {% include "_dialog_deadline.html" %}
 {% include "_dialog_impor.html" %}

@@ -8,10 +8,12 @@ include = [
     "routes/bot_api.py",
     "routes/otentikasi_bot.py",
     "services/bot.py",
+    "services/draf.py",
     "services/notifikasi.py",
     "tests/bot/**/*.py",
     "tests/test_bot_api.py",
     "tests/test_bot_catat_notifikasi.py",
+    "tests/test_bot_draf.py",
 ]
 
 [tool.ruff.lint]

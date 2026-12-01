@@ -336,4 +336,11 @@
       el("ringkasan-pratinjau-kegiatan").textContent = pesanGagal(err);
     }
   });
+
+  // Draf dari bot Telegram ("Ubah di web"): dialog kegiatan dibuka dengan isian hasil bacaan
+  const isianDraf = document.getElementById("isian-draf");
+  if (isianDraf) {
+    const draf = JSON.parse(isianDraf.textContent);
+    if (draf.jenis === "kegiatan") buka(draf.isi, {});
+  }
 })();

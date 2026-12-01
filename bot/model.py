@@ -261,14 +261,73 @@ class HasilCatatSemua:
 
 
 @dataclass(frozen=True, slots=True)
+class Konfirmasi:
+    """Progres yang terbaca dari cerita tapi deadline-nya belum pasti: ditanyakan dulu."""
+
+    deadline_id: int
+    judul: str
+    sebutan: str
+    menit: int
+    persen: int | None
+
+    @classmethod
+    def dari_json(cls, d: dict[str, Any]) -> Konfirmasi:
+        # Bentuk web: {"sebutan", "menit", "persen", "kandidat": [{deadline_id, judul}]}
+        k = d["kandidat"][0] if d.get("kandidat") else d
+        return cls(k["deadline_id"], k["judul"], d.get("sebutan") or k["judul"],
+                   d.get("menit") or 0, d.get("persen"))  # fmt: skip
+
+
+@dataclass(frozen=True, slots=True)
 class HasilAksi:
     """Hasil endpoint web yang dipakai ulang (catat, pindah, kapasitas, prioritas, check-in)."""
 
     pesan: str
+    konfirmasi: tuple[Konfirmasi, ...] = ()
 
     @classmethod
     def dari_json(cls, d: dict[str, Any]) -> HasilAksi:
-        return cls(pesan=d.get("pesan") or d.get("balasan") or "")
+        konfirmasi = tuple(
+            Konfirmasi.dari_json(k)
+            for k in d.get("konfirmasi") or ()
+            if k.get("kandidat") or k.get("deadline_id")
+        )
+        return cls(pesan=d.get("pesan") or d.get("balasan") or "", konfirmasi=konfirmasi)
+
+
+@dataclass(frozen=True, slots=True)
+class Pratinjau:
+    """Pratinjau draf kegiatan/deadline yang menunggu konfirmasi (teks siap tampil dari server)."""
+
+    id: int
+    jenis: str
+    judul: str
+    keterangan: str
+    waktu: str
+    tempat: str | None
+    tingkat: str | None
+    estimasi: str | None
+    perlu_dicek: tuple[str, ...]
+    bentrok: tuple[str, ...]
+    bisa_disimpan: bool
+    alasan: str | None
+
+    @classmethod
+    def dari_json(cls, d: dict[str, Any]) -> Pratinjau:
+        return cls(
+            id=d["id"],
+            jenis=d["jenis"],
+            judul=d["judul"],
+            keterangan=d["keterangan"],
+            waktu=d["waktu"],
+            tempat=d.get("tempat"),
+            tingkat=d.get("tingkat"),
+            estimasi=d.get("estimasi"),
+            perlu_dicek=tuple(d.get("perlu_dicek") or ()),
+            bentrok=tuple(d.get("bentrok") or ()),
+            bisa_disimpan=bool(d.get("bisa_disimpan")),
+            alasan=d.get("alasan"),
+        )
 
 
 @dataclass(frozen=True, slots=True)
