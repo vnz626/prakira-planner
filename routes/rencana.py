@@ -7,10 +7,11 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
-from models import DEFAULT_USER_ID, Deadline, JadwalKuliah, db
+from models import DEFAULT_USER_ID, Deadline, JadwalKuliah, Kegiatan, db
 from routes.main import ValidasiError, ambil_angka, ambil_tanggal
 from services import beban, estimasi, penjadwal, rencana, waktu
 from services import jadwal as layanan_jadwal
+from services import kegiatan as layanan_kegiatan
 from services.jadwal import NAMA_HARI
 
 rencana_bp = Blueprint("rencana", __name__)
@@ -120,9 +121,26 @@ def validasi_deadline(form, lama=None):
         raise ValidasiError("Pilih jenis deadline.")
     bobot = ambil_angka(form, "bobot", "Bobot", 1, 3, bulat=True, wajib=True)
     tempat = form.get("tempat")
-    data = {"judul": judul, "singkatan": singkatan, "jenis": jenis, "bobot": bobot, "tempat": tempat}
+    kategori = form.get("kategori") or "akademik"
+    if kategori not in layanan_kegiatan.KATEGORI:
+        raise ValidasiError("Pilih kategori deadline.")
+    if tempat == "kelas" and kategori != "akademik":
+        raise ValidasiError("Agenda di kelas hanya untuk deadline akademik.")
+    data = {"judul": judul, "singkatan": singkatan, "jenis": jenis, "bobot": bobot, "tempat": tempat,
+            "kategori": kategori, "kegiatan_id": None}
 
-    if tempat == "kelas":
+    if tempat == "kegiatan":
+        id_teks = form.get("kegiatan_id") or ""
+        item = (Kegiatan.query.filter_by(id=int(id_teks), user_id=DEFAULT_USER_ID).first()
+                if id_teks.isdigit() else None)
+        tanggal = ambil_tanggal(form, "kemunculan", "Tanggal kegiatan")
+        try:
+            batal = {(x.kegiatan_id, x.tanggal) for x in item.batal} if item else set()
+            layanan_kegiatan.validasi_tempat_deadline(kategori, tempat, item, tanggal, batal)
+        except layanan_kegiatan.KegiatanError as e:
+            raise ValidasiError(str(e))
+        data.update(jadwal_id=None, kegiatan_id=item.id, jam=item.jam_mulai, tanggal=tanggal)
+    elif tempat == "kelas":
         id_teks = form.get("jadwal_id") or ""
         item = (JadwalKuliah.query.filter_by(id=int(id_teks), user_id=DEFAULT_USER_ID).first()
                 if id_teks.isdigit() else None)
@@ -141,7 +159,7 @@ def validasi_deadline(form, lama=None):
             raise ValidasiError("Jam tenggat harus berformat JJ:MM.")
         data.update(jadwal_id=None, jam=jam, tanggal=tanggal)
     else:
-        raise ValidasiError("Pilih kapan: terjadi di kelas atau dikumpulkan.")
+        raise ValidasiError("Pilih kapan: di kelas, di kegiatan, atau dikumpulkan.")
 
     if tanggal < waktu.hari_ini() and (lama is None or lama.tanggal != tanggal):
         raise ValidasiError("Tanggal deadline sudah lewat.")
@@ -194,9 +212,22 @@ def render_rencana(minggu=None, status=200, dialog=None):
 
     indeks = (hari_ini - senin).days
     dipilih = indeks if 0 <= indeks < 7 else 0
+    # ?pilih=YYYY-MM-DD (dari kartu hari di Beranda) membuka hari itu
+    try:
+        pilih = (datetime.strptime(request.args.get("pilih") or "", "%Y-%m-%d").date() - senin).days
+        if 0 <= pilih < 7:
+            dipilih = pilih
+    except ValueError:
+        pass
     akhir = senin + timedelta(days=6)
+    semua_kegiatan = Kegiatan.query.filter_by(user_id=DEFAULT_USER_ID).order_by(Kegiatan.judul).all()
+    pilihan_kegiatan = [k for k in semua_kegiatan
+                        if (k.berulang == "mingguan" and (k.berlaku_sampai is None or k.berlaku_sampai >= hari_ini))
+                        or (k.berulang == "sekali" and k.tanggal >= hari_ini)]
     return render_template(
         "rencana.html",
+        kegiatan_json={k.id: layanan_kegiatan.ke_json(k) for k in semua_kegiatan},
+        pilihan_kegiatan=pilihan_kegiatan,
         minggu=minggu_data,
         senin=senin,
         label_minggu=f"{rencana.tgl_pendek(senin, False)} – {rencana.tgl_pendek(akhir, False)} {akhir.year}",

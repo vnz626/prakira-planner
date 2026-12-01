@@ -14,6 +14,29 @@
   {% include "_riwayat.html" %}
 {% else %}
 
+{# ---------------- Komposisi minggu ---------------- #}
+{% set ini = komposisi.ini %}
+<section class="kartu" aria-labelledby="judul-komposisi">
+  <h2 class="judul-kartu" id="judul-komposisi">Komposisi minggu</h2>
+  <dl class="angka-komposisi">
+    <div><dt>Total jam terisi</dt><dd>{{ angka(ini.total) }} jam</dd><span class="selisih">{{ komposisi.selisih.total }}</span></div>
+    <div><dt>Akademik</dt><dd>{{ angka(ini.akademik) }} jam</dd><span class="selisih">{{ komposisi.selisih.akademik or 'kuliah + persiapan' }}</span></div>
+    <div><dt>Non-akademik</dt><dd>{{ angka(ini.non_akademik) }} jam</dd><span class="selisih">{{ komposisi.selisih.non_akademik }}</span></div>
+    <div><dt>Hari Penuh</dt><dd>{{ ini.hari_penuh }}</dd><span class="selisih">{{ komposisi.selisih.hari_penuh }}</span></div>
+  </dl>
+  <p class="kalimat-insight">{{ komposisi.temuan }}</p>
+  {% if komposisi.grafik.seri %}
+    <ul class="legenda-kat" aria-hidden="true">
+      {% for sr in komposisi.grafik.seri %}<li><i class="kotak-kat seg-{{ sr.kategori }}" data-seri="{{ sr.kategori }}"></i>{{ sr.nama }}</li>{% endfor %}
+    </ul>
+    <div class="wadah-grafik-komposisi">
+      <canvas id="grafik-komposisi" role="img"
+              aria-label="Jam terisi per kategori, 4 minggu terakhir: {% for m in komposisi.minggu %}{{ m.label }} {{ angka(m.total) }} jam{{ '; ' if not loop.last }}{% endfor %}"></canvas>
+    </div>
+    <script type="application/json" id="data-komposisi">{{ komposisi.grafik|tojson }}</script>
+  {% endif %}
+</section>
+
 {# ---------------- Tren tidur dan stres ---------------- #}
 <section class="kartu" aria-labelledby="judul-tren">
   <div class="kepala-kartu">
@@ -72,6 +95,7 @@
         {% endfor %}
       </ul>
     {% endif %}
+    {% if kalimat_kegiatan %}<p class="kalimat-insight"><i class="ti ti-users" aria-hidden="true"></i> {{ kalimat_kegiatan }}</p>{% endif %}
     <details class="terlipat">
       <summary>Seberapa akurat? <i class="ti ti-chevron-down ikon" aria-hidden="true"></i></summary>
       <p class="teks-pendukung">Regresi linear dari {{ model.jumlah_data }} hari check-in.

@@ -3,13 +3,14 @@
 Endpoint khusus bot (/api/bot/*) ditambahkan di tahap bot Telegram.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import Blueprint, jsonify, request
 
-from models import DEFAULT_USER_ID, Deadline, KapasitasKhusus, SesiPersiapan, db
+from models import DEFAULT_USER_ID, Deadline, KapasitasKhusus, Kegiatan, SesiPersiapan, db
 from services import beban, ekstraksi, estimasi, insight, penjadwal, prediksi, progres, rencana, waktu
 from services import impor_krs
+from services import kegiatan as layanan_kegiatan
 from services import jadwal as layanan_jadwal
 from services.llm import LLMError
 
@@ -327,7 +328,7 @@ def atur_prioritas(id):
 
 @api_bp.route("/prakiraan")
 def prakiraan():
-    """Prakiraan cuaca beban 7 hari mulai hari ini (berbasis aturan) dan peringatan dini."""
+    """Prakiraan beban 7 hari mulai hari ini (berbasis aturan) dan peringatan dini."""
     return jsonify(_prakiraan())
 
 
@@ -452,3 +453,177 @@ def jadwal_parse():
         pesan = impor_krs.PESAN_GAGAL if berkas is not None else "Tidak ada jadwal yang terbaca dari teks itu."
         return jsonify({"error": pesan}), 422
     return jsonify({"jadwal": baris, "cara": cara, "sumber": sumber})
+
+
+# ---------------------------------------------------------------------------
+# Kegiatan non-akademik
+# ---------------------------------------------------------------------------
+
+def _kegiatan_atau_none(id):
+    return Kegiatan.query.filter_by(id=id, user_id=DEFAULT_USER_ID).first()
+
+
+def _susun_dan_jelaskan(pesan):
+    """Susun ulang rencana setelah kegiatan berubah; teks toast menjelaskan hasilnya."""
+    hasil = penjadwal.susun_rencana()
+    geser = hasil["dipindah"]
+    tambahan = f" {geser} sesi persiapan digeser supaya tidak bentrok." if geser else ""
+    return {"dipindah": geser, "id_berubah": hasil["id_berubah"], "pesan": pesan + tambahan}
+
+
+def _bentrok(data, kecuali_id=None):
+    hari_ini = waktu.hari_ini()
+    jadwal = layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif())
+    if data["berulang"] == "sekali":
+        mulai = selesai = data["tanggal"]
+    else:
+        mulai = max(hari_ini, data["berlaku_mulai"] or hari_ini)
+        selesai = mulai + timedelta(days=6)
+    lain = layanan_kegiatan.kemunculan_kegiatan(DEFAULT_USER_ID, mulai, selesai)
+    return layanan_kegiatan.bentrok(data, jadwal, lain, kecuali_id)
+
+
+@api_bp.route("/kegiatan")
+def daftar_kegiatan():
+    """Kegiatan rutin (mingguan) dan kegiatan sekali yang belum lewat."""
+    hari_ini = waktu.hari_ini()
+    semua = Kegiatan.query.filter_by(user_id=DEFAULT_USER_ID).order_by(Kegiatan.hari, Kegiatan.jam_mulai).all()
+    rutin = [k for k in semua if k.berulang == "mingguan" and (k.berlaku_sampai is None or k.berlaku_sampai >= hari_ini)]
+    sekali = sorted((k for k in semua if k.berulang == "sekali" and k.tanggal >= hari_ini),
+                    key=lambda k: (k.tanggal, k.jam_mulai))
+    return jsonify({"rutin": [layanan_kegiatan.ke_json(k) for k in rutin],
+                    "sekali": [layanan_kegiatan.ke_json(k) for k in sekali]})
+
+
+@api_bp.route("/kegiatan", methods=["POST"])
+def tambah_kegiatan():
+    """Menambah kegiatan. Bentrok dengan kuliah/kegiatan lain hanya diperingatkan, tetap disimpan."""
+    try:
+        data = layanan_kegiatan.validasi_kegiatan(request.get_json(silent=True) or {}, waktu.hari_ini())
+    except layanan_kegiatan.KegiatanError as e:
+        return jsonify({"error": str(e)}), 400
+    bentrok = _bentrok(data)
+    k = layanan_kegiatan.simpan_baru(data)
+    db.session.commit()
+    return jsonify({"ok": True, "kegiatan": layanan_kegiatan.ke_json(k), "bentrok": bentrok,
+                    **_susun_dan_jelaskan(f"{k.judul} ditambahkan.")}), 201
+
+
+@api_bp.route("/kegiatan/<int:id>", methods=["PATCH"])
+def ubah_kegiatan(id):
+    k = _kegiatan_atau_none(id)
+    if k is None:
+        return jsonify({"error": "Kegiatan tidak ditemukan."}), 404
+    isian = {**layanan_kegiatan.ke_json(k), **(request.get_json(silent=True) or {})}
+    try:
+        data = layanan_kegiatan.validasi_kegiatan(isian, waktu.hari_ini())
+    except layanan_kegiatan.KegiatanError as e:
+        return jsonify({"error": str(e)}), 400
+    bentrok = _bentrok(data, kecuali_id=k.id)
+    layanan_kegiatan.terapkan(k, data)
+    db.session.commit()
+    return jsonify({"ok": True, "kegiatan": layanan_kegiatan.ke_json(k), "bentrok": bentrok,
+                    **_susun_dan_jelaskan(f"{k.judul} disimpan.")})
+
+
+@api_bp.route("/kegiatan/<int:id>", methods=["DELETE"])
+def hapus_kegiatan(id):
+    k = _kegiatan_atau_none(id)
+    if k is None:
+        return jsonify({"error": "Kegiatan tidak ditemukan."}), 404
+    judul = k.judul
+    layanan_kegiatan.hapus(k)
+    db.session.commit()
+    return jsonify({"ok": True, **_susun_dan_jelaskan(f"{judul} dihapus.")})
+
+
+@api_bp.route("/kegiatan/<int:id>/libur", methods=["POST"])
+def liburkan_kegiatan(id):
+    """Meliburkan satu kemunculan kegiatan mingguan: {"tanggal": "YYYY-MM-DD"}."""
+    k = _kegiatan_atau_none(id)
+    if k is None:
+        return jsonify({"error": "Kegiatan tidak ditemukan."}), 404
+    try:
+        tgl = layanan_kegiatan.baca_tanggal((request.get_json(silent=True) or {}).get("tanggal"), "Tanggal")
+        if tgl < waktu.hari_ini():
+            raise layanan_kegiatan.KegiatanError("Tanggal itu sudah lewat.")
+        layanan_kegiatan.liburkan(k, tgl)
+    except layanan_kegiatan.KegiatanError as e:
+        return jsonify({"error": str(e)}), 400
+    db.session.commit()
+    hari = layanan_jadwal.NAMA_HARI[tgl.weekday()]
+    return jsonify({"ok": True, "tanggal": tgl.isoformat(),
+                    **_susun_dan_jelaskan(f"{k.judul} {hari}, {rencana.tgl_pendek(tgl, False)} diliburkan.")})
+
+
+@api_bp.route("/kegiatan/<int:id>/kemunculan")
+def kemunculan_satu_kegiatan(id):
+    """Tanggal kemunculan sebuah kegiatan, untuk pilihan agenda (deadline di kegiatan)."""
+    k = _kegiatan_atau_none(id)
+    if k is None:
+        return jsonify({"error": "Kegiatan tidak ditemukan."}), 404
+    batal = {(b.kegiatan_id, b.tanggal) for b in k.batal}
+    tanggal = layanan_kegiatan.tanggal_kemunculan(k, waktu.hari_ini(), batal=batal)
+    return jsonify({"kemunculan": [{"tanggal": t.isoformat(), "teks": rencana.tgl_pendek(t)} for t in tanggal]})
+
+
+@api_bp.route("/kegiatan/ekstrak", methods=["POST"])
+def ekstrak_kegiatan():
+    """Ketik cepat: {"teks": "rapat BEM kamis jam 7 malam di sekre"} -> isian form (belum disimpan)."""
+    teks = str((request.get_json(silent=True) or {}).get("teks") or "").strip()
+    if not teks:
+        return jsonify({"error": "Tulis kegiatannya dulu."}), 400
+    if len(teks) > 300:
+        return jsonify({"error": "Teks terlalu panjang (maksimal 300 karakter)."}), 400
+    isian = ekstraksi.ekstrak_kegiatan(teks, waktu.hari_ini())
+    if isian is None:
+        return jsonify({"error": ekstraksi.PESAN_KEGIATAN_GAGAL}), 422
+    return jsonify({"isian": isian})
+
+
+@api_bp.route("/kegiatan/ics", methods=["POST"])
+def kegiatan_dari_ics():
+    """Pratinjau impor .ics sebagai kegiatan: multipart berkas + kategori + tingkat."""
+    berkas = request.files.get("berkas")
+    if berkas is None or not (berkas.filename or "").lower().endswith(".ics"):
+        return jsonify({"error": "Pilih file .ics dulu."}), 400
+    kategori = request.form.get("kategori")
+    tingkat = request.form.get("tingkat") or "normal"
+    if kategori not in layanan_kegiatan.KATEGORI_KEGIATAN or tingkat not in layanan_kegiatan.TINGKAT:
+        return jsonify({"error": "Pilih kategori dan tingkat beban untuk semua acara."}), 400
+    baris, errors = layanan_kegiatan.parse_ics_kegiatan(berkas.read(), kategori, tingkat, waktu.hari_ini())
+    if not baris:
+        pesan = errors[0] if errors else "Tidak ada acara berjam di file itu."
+        return jsonify({"error": pesan, "errors": errors}), 422
+    return jsonify({"kegiatan": baris, "errors": errors})
+
+
+@api_bp.route("/kegiatan/massal", methods=["POST"])
+def simpan_kegiatan_massal():
+    """Menyimpan baris pratinjau impor: {"kegiatan": [isian, ...]}. Semua divalidasi dulu."""
+    daftar = (request.get_json(silent=True) or {}).get("kegiatan")
+    if not isinstance(daftar, list) or not daftar or len(daftar) > 100:
+        return jsonify({"error": "Daftar kegiatan kosong atau terlalu banyak (maksimal 100)."}), 400
+    hari_ini, bersih = waktu.hari_ini(), []
+    for i, isian in enumerate(daftar, 1):
+        try:
+            bersih.append(layanan_kegiatan.validasi_kegiatan(isian if isinstance(isian, dict) else {}, hari_ini))
+        except layanan_kegiatan.KegiatanError as e:
+            return jsonify({"error": f"Baris {i}: {e}"}), 400
+    for data in bersih:
+        layanan_kegiatan.simpan_baru(data)
+    db.session.commit()
+    return jsonify({"ok": True, "jumlah": len(bersih),
+                    **_susun_dan_jelaskan(f"{len(bersih)} kegiatan diimpor.")}), 201
+
+
+@api_bp.route("/kegiatan/bentrok", methods=["POST"])
+def cek_bentrok_kegiatan():
+    """Peringatan bentrok untuk isian dialog (belum disimpan): {"bentrok": ["Bentrok dengan ..."]}."""
+    data = request.get_json(silent=True) or {}
+    try:
+        isian = layanan_kegiatan.validasi_kegiatan(data, waktu.hari_ini())
+    except layanan_kegiatan.KegiatanError:
+        return jsonify({"bentrok": []})
+    kecuali = data.get("id") if type(data.get("id")) is int else None
+    return jsonify({"bentrok": _bentrok(isian, kecuali_id=kecuali)})

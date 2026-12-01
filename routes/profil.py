@@ -1,12 +1,14 @@
-"""Route halaman Profil: nama, pengaturan jam belajar, jam pesan bot, dan tautan Telegram."""
+"""Route halaman Profil: nama, jam aktif, jam belajar, kegiatan rutin, jam pesan bot, dan Telegram."""
 
 import secrets
 from datetime import datetime
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
-from models import DEFAULT_USER_ID, Profil, db
-from services import penjadwal
+from models import DEFAULT_USER_ID, Kegiatan, Profil, db
+from services import kegiatan as layanan_kegiatan
+from services import penjadwal, waktu
+from services.beban import LEVEL
 from services.jadwal import NAMA_HARI
 
 profil_bp = Blueprint("profil", __name__)
@@ -51,10 +53,16 @@ def baca_pengaturan_belajar(form):
     selesai = ambil_jam(form, "jam_belajar_selesai", "Akhir jam belajar")
     if (selesai.hour * 60 + selesai.minute) - (mulai.hour * 60 + mulai.minute) < 60:
         raise ValueError("Jendela jam belajar minimal 1 jam.")
+    try:
+        jam_aktif = float((form.get("jam_aktif") or "12").replace(",", "."))
+    except ValueError:
+        raise ValueError("Jam aktif harus berupa angka.")
+    if not 6 <= jam_aktif <= 16 or (jam_aktif * 2) % 1:
+        raise ValueError("Jam aktif per hari harus 6 sampai 16 jam, kelipatan setengah jam.")
     libur = sorted({int(x) for x in form.getlist("hari_libur") if x.isdigit() and int(x) <= 6})
     if len(libur) == 7:
         raise ValueError("Sisakan minimal satu hari untuk belajar.")
-    return {"maks_jam_belajar": maks, "jam_darurat": darurat, "jam_belajar_mulai": mulai,
+    return {"maks_jam_belajar": maks, "jam_darurat": darurat, "jam_aktif": jam_aktif, "jam_belajar_mulai": mulai,
             "jam_belajar_selesai": selesai, "hari_libur": ",".join(map(str, libur))}
 
 
@@ -75,7 +83,8 @@ def profil():
         except ValueError as e:
             flash(str(e), "error")
             return render_template("profil.html", profil=data, form=request.form, nama_hari=NAMA_HARI,
-                                   libur={int(x) for x in request.form.getlist("hari_libur") if x.isdigit()}), 400
+                                   libur={int(x) for x in request.form.getlist("hari_libur") if x.isdigit()},
+                                   **konteks_kegiatan()), 400
 
         data.nama = nama
         data.jam_checkin = jam_checkin
@@ -97,10 +106,22 @@ def profil():
         "jam_prakiraan": data.jam_prakiraan.strftime("%H:%M"),
         "maks_jam_belajar": data.maks_jam_belajar,
         "jam_darurat": data.jam_darurat,
+        "jam_aktif": data.jam_aktif,
         "jam_belajar_mulai": data.jam_belajar_mulai.strftime("%H:%M"),
         "jam_belajar_selesai": data.jam_belajar_selesai.strftime("%H:%M"),
     }
-    return render_template("profil.html", profil=data, form=form, nama_hari=NAMA_HARI, libur=data.daftar_libur())
+    return render_template("profil.html", profil=data, form=form, nama_hari=NAMA_HARI, libur=data.daftar_libur(),
+                           **konteks_kegiatan())
+
+
+def konteks_kegiatan():
+    """Kegiatan rutin (mingguan) yang masih berlaku, untuk daftar di Profil."""
+    hari_ini = waktu.hari_ini()
+    rutin = (Kegiatan.query.filter_by(user_id=DEFAULT_USER_ID, berulang="mingguan")
+             .order_by(Kegiatan.hari, Kegiatan.jam_mulai).all())
+    rutin = [k for k in rutin if k.berlaku_sampai is None or k.berlaku_sampai >= hari_ini]
+    return {"kegiatan_rutin": [{"obj": k, "json": layanan_kegiatan.ke_json(k)} for k in rutin],
+            "level_batas": [[b, kunci, nama] for b, kunci, nama in LEVEL[:-1]]}
 
 
 @profil_bp.route("/profil/tautkan", methods=["POST"])

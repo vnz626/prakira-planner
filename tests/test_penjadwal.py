@@ -1,4 +1,4 @@
-"""Penjadwal greedy dan helper slot waktu (fungsi murni)."""
+"""Penjadwal greedy, helper slot waktu, dan kegiatan non-akademik di penjadwal."""
 
 from datetime import date, time, timedelta
 
@@ -9,7 +9,7 @@ AWAL = date(2026, 12, 7)  # Senin
 
 
 def hari(sibuk=(), buka=8 * 60, tutup=22 * 60, kapasitas=240, libur=False, beban=0):
-    return {"kapasitas": kapasitas, "beban": beban, "skor": beban, "stres": None, "libur": libur,
+    return {"kapasitas": kapasitas, "beban": beban, "persen": beban, "stres": None, "libur": libur,
             "buka": buka, "tutup": tutup, "sibuk": list(sibuk), "awal": True}
 
 
@@ -171,3 +171,107 @@ def test_status_tertinggal_dan_toleransi_10_poin():
     d3 = DlPalsu(0, [SesiPalsu("terlewat", 40), SesiPalsu("rencana", 100, AWAL + timedelta(days=2))])
     d3.sesi[1].menit = 240
     assert penjadwal.status_deadline(d3, hari_ini=AWAL)["kode"] == "tertinggal"
+
+
+
+# ---------------------------------------------------------------------------
+# Kegiatan non-akademik di penjadwal (database)
+# ---------------------------------------------------------------------------
+
+import pytest  # noqa: E402
+
+from models import DEFAULT_USER_ID, Deadline, Kegiatan, SesiPersiapan  # noqa: E402
+from services import kegiatan as layanan_kegiatan  # noqa: E402
+from tests.conftest import senin_depan  # noqa: E402
+
+
+def _kegiatan(db, judul="Rapat panitia", tingkat="normal", kategori="organisasi", **waktu):
+    k = Kegiatan(user_id=DEFAULT_USER_ID, judul=judul, kategori=kategori, tingkat=tingkat, **waktu)
+    db.session.add(k)
+    db.session.commit()
+    return k
+
+
+def _deadline(db, judul="Laporan", tanggal=None, estimasi=4, kategori="akademik"):
+    d = Deadline(user_id=DEFAULT_USER_ID, judul=judul, jenis="tugas", kategori=kategori, tempat="kumpul",
+                 tanggal=tanggal or senin_depan() + timedelta(days=4), jam=time(20, 0), bobot=2, estimasi_jam=estimasi)
+    db.session.add(d)
+    db.session.commit()
+    return d
+
+
+def test_sesi_tidak_pernah_bertabrakan_dengan_kegiatan(db, jadwal_contoh):
+    senin = senin_depan()
+    # Kegiatan rutin panjang setiap hari kerja + satu acara sekali, menyisakan sedikit celah
+    for hari in range(6):
+        _kegiatan(db, f"Shift {hari}", "berat", "kerja", berulang="mingguan", hari=hari,
+                  jam_mulai=time(13, 0), jam_selesai=time(18, 0), berlaku_mulai=senin - timedelta(days=7))
+    _kegiatan(db, "Rapat pleno", "berat", berulang="sekali", tanggal=senin + timedelta(days=1),
+              jam_mulai=time(8, 0), jam_selesai=time(11, 0))
+    _deadline(db, estimasi=8)
+    _deadline(db, "Proposal acara", estimasi=5, kategori="organisasi")
+    penjadwal.susun_rencana()
+
+    sesi = SesiPersiapan.query.filter_by(status="rencana").all()
+    assert sesi
+    awal, akhir = min(s.tanggal for s in sesi), max(s.tanggal for s in sesi)
+    muncul = layanan_kegiatan.per_tanggal(layanan_kegiatan.kemunculan_kegiatan(DEFAULT_USER_ID, awal, akhir))
+    for s in sesi:
+        for x in muncul.get(s.tanggal, []):
+            mulai, selesai = penjadwal.menit(x["jam_mulai"]), penjadwal.menit(x["jam_selesai"])
+            jeda = layanan_kegiatan.jeda_setelah(x["tingkat"])
+            assert penjadwal.menit(s.jam_selesai) <= mulai or penjadwal.menit(s.jam_mulai) >= selesai + jeda, \
+                f"{s} bertabrakan dengan {x['judul']}"
+
+
+@pytest.mark.parametrize("tingkat, jeda", [("normal", 30), ("memulihkan", 15)])
+def test_jeda_setelah_kegiatan(db, tingkat, jeda):
+    selasa = senin_depan() + timedelta(days=1)
+    _kegiatan(db, tingkat=tingkat, kategori="ukm", berulang="sekali", tanggal=selasa,
+              jam_mulai=time(9, 0), jam_selesai=time(11, 0))
+    _deadline(db)
+    hari = penjadwal.bangun_masalah()["hari"][selasa]
+    assert (9 * 60, 11 * 60 + jeda) in hari["sibuk"]
+
+
+@pytest.mark.parametrize("tingkat, kapasitas", [("berat", 4 - 0.5 * 2.4), ("normal", 3), ("ringan", 4 - 0.5 * 1.2),
+                                                ("memulihkan", 4)])
+def test_kapasitas_berkurang_sesuai_faktor_tingkat(db, tingkat, kapasitas):
+    selasa = senin_depan() + timedelta(days=1)  # tanpa kuliah di jadwal contoh
+    _kegiatan(db, tingkat=tingkat, berulang="sekali", tanggal=selasa, jam_mulai=time(19, 0), jam_selesai=time(21, 0))
+    _deadline(db)
+    hari = penjadwal.bangun_masalah()["hari"][selasa]
+    assert hari["kapasitas"] == pytest.approx(kapasitas * 60)
+
+
+def test_kapasitas_dasar_menghitung_kuliah_dan_kegiatan():
+    assert penjadwal.kapasitas_dasar(4, {"jam_kuliah": 5, "jam_kegiatan_efektif": 2}) == 0.5  # minimal 0,5 jam
+    assert penjadwal.kapasitas_dasar(4, {"jam_kuliah": 2, "jam_kegiatan_efektif": 2.4}) == pytest.approx(1.8)
+
+
+def test_deadline_non_akademik_disusun(db):
+    d = _deadline(db, "Proposal Dies Natalis", estimasi=5, kategori="organisasi")
+    hasil = penjadwal.susun_rencana()
+    assert not hasil["kurang"]
+    assert sum(s.menit for s in d.sesi if s.status == "rencana") == 300
+
+
+def test_agenda_di_kegiatan_disiapkan_sebelum_hari_h(db):
+    rabu = senin_depan() + timedelta(days=2)
+    pleno = _kegiatan(db, "Rapat pleno", "berat", berulang="sekali", tanggal=rabu,
+                      jam_mulai=time(19, 0), jam_selesai=time(22, 0))
+    d = Deadline(user_id=DEFAULT_USER_ID, judul="Presentasi konsep acara", jenis="presentasi", kategori="organisasi",
+                 tempat="kegiatan", kegiatan_id=pleno.id, tanggal=rabu, jam=time(19, 0), bobot=2, estimasi_jam=3)
+    db.session.add(d)
+    db.session.commit()
+    penjadwal.susun_rencana()
+    assert d.sesi and all(s.tanggal < rabu for s in d.sesi)
+
+
+def test_persen_hari_dipakai_cpsat(db, jadwal_contoh):
+    _deadline(db)
+    hari = penjadwal.bangun_masalah()["hari"]
+    senin = senin_depan()
+    # Senin: kuliah 2 jam + tekanan laporan H-4 (0,25 x 2/4 jam) dari 12 jam aktif = 17,7%
+    assert hari[senin]["persen"] == 18
+    assert hari[senin]["persen_per_blok"] == pytest.approx(0.5 / 12 * 100)

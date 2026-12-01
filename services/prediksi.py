@@ -1,14 +1,15 @@
 """Model stres personal (regresi linear), lapisan "menyesuaikan" Prakira.
 
-    stres ~ b0 + b1*tidur_3hari + b2*jam_akademik + b3*kuliah_pagi
-            + b4*tekanan_deadline + b5*sentimen_3hari
+    stres ~ b0 + b1*tidur_3hari + b2*jam_akademik + b3*jam_non_akademik + b4*kuliah_pagi
+            + b5*tekanan_deadline + b6*sentimen_3hari
 
-- jam_akademik = jam kuliah + jam persiapan hari itu.
+- jam_akademik     = jam kuliah + jam persiapan hari itu.
+- jam_non_akademik = jam kegiatan (organisasi, kerja, UKM/hobi, pribadi) x faktor tingkat.
 - Aktif setelah minimal 10 hari check-in berisi stres. Sebelum itu penjadwal memakai kapasitas biasa.
 - Koefisien disimpan di tabel model_personal dan baru dilatih ulang kalau data berubah.
 - Dipakai untuk "dari polamu, hari seperti ini biasanya stres X/10", what-if tidur, penalti stres
   CP-SAT, dan pengurangan kapasitas di hari yang diprediksi berat.
-- Prakiraan cuaca TIDAK memakai model ini (lihat services/beban.py).
+- Prakiraan beban (persen dan label) TIDAK memakai model ini (lihat services/beban.py).
 """
 
 import json
@@ -18,15 +19,17 @@ import pandas as pd
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, r2_score
 
-from models import DEFAULT_USER_ID, CatatanHarian, Deadline, ModelPersonal, SesiPersiapan, db
+from models import DEFAULT_USER_ID, CatatanHarian, Deadline, Kegiatan, ModelPersonal, SesiPersiapan, db
 from services import jadwal as layanan_jadwal
+from services import kegiatan as layanan_kegiatan
 from services import waktu
-from services.beban import beban_deadline, ringkas
+from services.beban import BATAS_PAGI, beban_deadline, ringkas
 
 MIN_HARI_REGRESI = 10
 PORSI_LATIH = 0.8  # split 80:20 berdasarkan urutan waktu
 BATAS_STRES_BERAT = 7  # prediksi >= ini: kapasitas persiapan hari itu dikurangi
-FITUR = ["tidur_3hari", "jam_akademik", "kuliah_pagi", "tekanan_deadline", "sentimen_3hari"]
+FITUR = ["tidur_3hari", "jam_akademik", "jam_non_akademik", "kuliah_pagi", "tekanan_deadline", "sentimen_3hari"]
+VERSI_FITUR = "f2"  # dinaikkan setiap FITUR berubah, supaya model tersimpan dilatih ulang
 
 
 def angka(x):
@@ -84,8 +87,19 @@ def data_latih(user_id=DEFAULT_USER_ID):
         persiapan[s.tanggal] = persiapan.get(s.tanggal, 0) + (s.menit_realisasi or s.menit) / 60
     # Deadline yang sudah selesai tetap dihitung: dulu ia pernah menekan
     deadline = [ringkas(d) for d in Deadline.query.filter_by(user_id=user_id)]
+    kegiatan = layanan_kegiatan.per_tanggal(
+        layanan_kegiatan.kemunculan_kegiatan(user_id, df["tanggal"].min(), df["tanggal"].max()))
+
+    def non_akademik(t):
+        return sum(x["menit"] / 60 * layanan_kegiatan.FAKTOR[x["tingkat"]] for x in kegiatan.get(t, []))
+
+    def pagi(k, t):
+        kegiatan_pagi = any(x["jam_mulai"] < BATAS_PAGI and x["tingkat"] != "memulihkan" for x in kegiatan.get(t, []))
+        return int(bool(k["kuliah_pagi"]) or kegiatan_pagi)
+
     df["jam_akademik"] = [k["jam_kuliah"] + persiapan.get(t, 0) for k, t in zip(kuliah, df["tanggal"])]
-    df["kuliah_pagi"] = [k["kuliah_pagi"] for k in kuliah]
+    df["jam_non_akademik"] = [non_akademik(t) for t in df["tanggal"]]
+    df["kuliah_pagi"] = [pagi(k, t) for k, t in zip(kuliah, df["tanggal"])]
     df["tekanan_deadline"] = [beban_deadline(t, deadline) for t in df["tanggal"]]
     return df[df["stres"].notna()][["tanggal", *FITUR, "stres"]].reset_index(drop=True)
 
@@ -110,6 +124,7 @@ def kebiasaan_3_hari(user_id=DEFAULT_USER_ID):
 SATUAN = {
     "tidur_3hari": (1, "tiap +1 jam tidur"),
     "jam_akademik": (1, "tiap +1 jam kuliah atau persiapan"),
+    "jam_non_akademik": (1, "tiap +1 jam kegiatan non-akademik"),
     "kuliah_pagi": (1, "kuliah pagi"),
     "tekanan_deadline": (3, "deadline berat H-1"),
     "sentimen_3hari": (0.5, "suasana hati yang lebih positif"),
@@ -141,6 +156,21 @@ def kalimat_insight(koef):
     return hasil
 
 
+def kalimat_kegiatan(model, kategori_dominan=None):
+    """'Setiap 1 jam kegiatan non-akademik (paling banyak: organisasi) menaikkan stresmu 0,6 poin.'
+
+    Model memakai satu fitur gabungan jam_non_akademik, jadi kategori hanya disebut sebagai
+    yang paling banyak mengisi waktumu, bukan efek terpisah per kategori."""
+    if not model:
+        return None
+    koef = model["koefisien"].get("jam_non_akademik")
+    if koef is None or abs(koef) < 0.05:
+        return None
+    arah = "menaikkan" if koef > 0 else "menurunkan"
+    kategori = f" (paling banyak: {kategori_dominan})" if kategori_dominan else ""
+    return f"Setiap 1 jam kegiatan non-akademik{kategori} {arah} stresmu {angka(abs(koef))} poin."
+
+
 def latih(user_id=DEFAULT_USER_ID):
     """Melatih model. Mengembalikan dict yang bisa disimpan sebagai JSON, atau None."""
     df = data_latih(user_id)
@@ -156,7 +186,10 @@ def versi_data(user_id=DEFAULT_USER_ID):
     """Penanda yang berubah saat check-in ditambah, diedit, atau dihapus, atau jadwal diganti."""
     jumlah, terbaru = (db.session.query(db.func.count(CatatanHarian.id), db.func.max(CatatanHarian.updated_at))
                        .filter(CatatanHarian.user_id == user_id, CatatanHarian.stres.isnot(None)).one())
-    return f"{jumlah}|{terbaru}|{layanan_jadwal.semester_aktif(user_id)}"[:120]
+    kegiatan = (db.session.query(db.func.count(Kegiatan.id), db.func.max(Kegiatan.diubah))
+                .filter(Kegiatan.user_id == user_id).one())
+    return (f"{jumlah}|{terbaru}|{layanan_jadwal.semester_aktif(user_id)}|{VERSI_FITUR}"
+            f"|{kegiatan[0]}|{kegiatan[1]}")[:120]
 
 
 def ambil_model(user_id=DEFAULT_USER_ID):
@@ -166,7 +199,9 @@ def ambil_model(user_id=DEFAULT_USER_ID):
         return None
     baris = db.session.get(ModelPersonal, user_id)
     if baris is not None and baris.versi == versi:
-        return json.loads(baris.data)
+        data = json.loads(baris.data)
+        if all(f in data.get("koefisien", {}) for f in FITUR):
+            return data
     hasil = latih(user_id)
     if hasil is None:
         return None
@@ -184,9 +219,10 @@ def prediksi(model, fitur):
 
 
 def fitur_hari(asumsi, komponen, jam_persiapan=None):
-    """Fitur satu hari ke depan dari komponen skor beban (services/beban.py)."""
+    """Fitur satu hari ke depan dari komponen beban_hari (services/beban.py)."""
     persiapan = komponen["jam_persiapan"] if jam_persiapan is None else jam_persiapan
     return {**asumsi, "jam_akademik": komponen["jam_kuliah"] + persiapan,
+            "jam_non_akademik": komponen.get("jam_kegiatan_efektif", 0.0),
             "kuliah_pagi": komponen["kuliah_pagi"], "tekanan_deadline": komponen["tekanan"]}
 
 

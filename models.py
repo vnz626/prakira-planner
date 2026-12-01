@@ -46,6 +46,8 @@ class Profil(db.Model):
     hari_libur = db.Column(db.String(20), nullable=False, default="6", server_default="6")  # 0 = Senin
     rencana_disusun = db.Column(db.Date)  # penanda susun ulang sekali sehari
     jadwal_aktif = db.Column(db.String(60))  # nama jadwal kuliah yang dipakai ("" = tanpa nama)
+    # Jam per hari untuk kuliah, kegiatan, dan belajar (di luar tidur, makan, perjalanan); penyebut persen beban
+    jam_aktif = db.Column(db.Float, nullable=False, default=12.0, server_default="12.0")
 
     def daftar_libur(self):
         return {int(x) for x in (self.hari_libur or "").split(",") if x.strip().isdigit()}
@@ -104,7 +106,11 @@ class Deadline(db.Model):
     bobot = db.Column(db.Integer, nullable=False, default=2)  # 1 ringan, 2 sedang, 3 berat
     selesai = db.Column(db.Boolean, nullable=False, default=False)
     jenis = db.Column(db.String(20), nullable=False, default="tugas", server_default="tugas")
-    tempat = db.Column(db.String(10), nullable=False, default="kumpul", server_default="kumpul")  # kelas/kumpul
+    tempat = db.Column(db.String(10), nullable=False, default="kumpul", server_default="kumpul")  # kelas/kumpul/kegiatan
+    # akademik, atau kategori kegiatan (organisasi/kerja/ukm/pribadi) untuk deadline non-akademik
+    kategori = db.Column(db.String(20), nullable=False, default="akademik", server_default="akademik")
+    kegiatan_id = db.Column(db.Integer, db.ForeignKey("kegiatan.id", ondelete="SET NULL",
+                                                      name="fk_deadline_kegiatan"))
     jadwal_id = db.Column(db.Integer, db.ForeignKey("jadwal_kuliah.id", ondelete="SET NULL",
                                                     name="fk_deadline_jadwal"))
     jam = db.Column(db.Time)  # jam tenggat (kelas: jam mulai kuliah)
@@ -115,6 +121,7 @@ class Deadline(db.Model):
     prioritas = db.Column(db.Boolean, nullable=False, default=False, server_default="0")
 
     jadwal = db.relationship("JadwalKuliah")
+    kegiatan = db.relationship("Kegiatan")
     sesi = db.relationship("SesiPersiapan", back_populates="deadline",
                            cascade="all, delete-orphan", passive_deletes=True)
 
@@ -199,3 +206,51 @@ class KapasitasKhusus(db.Model):
 
     def __repr__(self):
         return f"<KapasitasKhusus {self.tanggal} +{self.tambah_menit}m libur={self.buka_libur}>"
+
+
+class Kegiatan(db.Model):
+    """Kegiatan non-akademik (organisasi, kerja, UKM/hobi, pribadi), sekali atau mingguan.
+
+    Dicatat sebagai masukan prakiraan beban dan penyusunan sesi persiapan, bukan kalender umum.
+    """
+
+    __tablename__ = "kegiatan"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("profil.id"), nullable=False, index=True)
+    judul = db.Column(db.String(120), nullable=False)
+    kategori = db.Column(db.String(20), nullable=False)  # organisasi/kerja/ukm/pribadi
+    tingkat = db.Column(db.String(12), nullable=False, default="normal", server_default="normal")
+    tempat = db.Column(db.String(120))
+    berulang = db.Column(db.String(10), nullable=False, default="sekali", server_default="sekali")  # sekali/mingguan
+    tanggal = db.Column(db.Date)  # wajib untuk "sekali"
+    hari = db.Column(db.Integer)  # 0 = Senin ... 6 = Minggu, wajib untuk "mingguan"
+    berlaku_mulai = db.Column(db.Date)
+    berlaku_sampai = db.Column(db.Date)  # kosong = tanpa batas
+    jam_mulai = db.Column(db.Time, nullable=False)
+    jam_selesai = db.Column(db.Time, nullable=False)
+    catatan = db.Column(db.Text)
+    dibuat = db.Column(db.DateTime, nullable=False, default=sekarang_wib)
+    diubah = db.Column(db.DateTime, nullable=False, default=sekarang_wib, onupdate=sekarang_wib)
+
+    batal = db.relationship("KegiatanBatal", back_populates="kegiatan",
+                            cascade="all, delete-orphan", passive_deletes=True)
+
+    def __repr__(self):
+        return f"<Kegiatan {self.judul} {self.berulang}>"
+
+
+class KegiatanBatal(db.Model):
+    """Satu kemunculan kegiatan mingguan yang diliburkan ("rapat minggu ini libur")."""
+
+    __tablename__ = "kegiatan_batal"
+    __table_args__ = (
+        db.UniqueConstraint("kegiatan_id", "tanggal", name="uq_kegiatan_batal"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    kegiatan_id = db.Column(db.Integer, db.ForeignKey("kegiatan.id", ondelete="CASCADE"),
+                            nullable=False, index=True)
+    tanggal = db.Column(db.Date, nullable=False)
+
+    kegiatan = db.relationship("Kegiatan", back_populates="batal")

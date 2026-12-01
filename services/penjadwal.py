@@ -4,9 +4,11 @@ Aturan:
 - Sisa kerja tiap deadline (services/estimasi.py) dipecah menjadi blok 60-120 menit.
 - Rentang hari: sampai H-1 untuk agenda di kelas; sampai hari tenggat (selesai paling lambat
   1 jam sebelum jam tenggat) untuk tugas yang dikumpulkan.
-- Kapasitas harian = maks_jam_belajar - 0,5 x jam_kuliah (minimal 0,5 jam), dikurangi sesi
-  yang sudah dikunci atau selesai di hari itu.
-- Slot di dalam jendela jam belajar, tidak menabrak kuliah (plus jeda 30 menit sesudahnya).
+- Kapasitas harian = maks_jam_belajar - 0,5 x (jam_kuliah + jam kegiatan efektif) (minimal 0,5 jam),
+  dikurangi sesi yang sudah dikunci atau selesai di hari itu. Jam kegiatan efektif = jam x faktor
+  tingkat (kegiatan "memulihkan" tidak mengurangi kapasitas).
+- Slot di dalam jendela jam belajar, tidak menabrak kuliah maupun kegiatan (plus jeda 30 menit
+  sesudahnya; 15 menit untuk kegiatan "memulihkan").
 - Antar sesi persiapan selalu ada jeda 30 menit. Hanya pemindahan manual yang boleh berdempetan.
 - Hari libur tidak diisi kecuali tidak ada cara lain.
 - Sesi yang dikunci, selesai, atau (untuk hari ini) sudah mulai tidak pernah diubah.
@@ -17,7 +19,7 @@ Dua metode dengan masukan dan keluaran yang sama:
 - "cpsat" (bawaan, services/cpsat.py): optimasi Constraint Programming.
 - "greedy" (pembanding dan cadangan kalau CP-SAT gagal): deadline diurutkan dari tenggat
   terdekat lalu bobot terberat; tiap blok ditaruh di hari dengan sisa kapasitas terbesar
-  (seri: hari dengan skor beban lebih rendah).
+  (seri: hari dengan persen beban lebih rendah).
 """
 
 import copy
@@ -28,6 +30,7 @@ from datetime import datetime, time, timedelta
 
 from models import DEFAULT_USER_ID, Deadline, KapasitasKhusus, Profil, SesiPersiapan, db
 from services import beban, estimasi, prediksi, waktu
+from services import kegiatan as layanan_kegiatan
 from services import jadwal as layanan_jadwal
 
 log = logging.getLogger(__name__)
@@ -74,7 +77,7 @@ def bulatkan_kerja(sisa_jam):
 
 def batas_deadline(d):
     """(hari terakhir yang boleh diisi, menit selesai paling lambat di hari itu atau None)."""
-    if d.tempat == "kelas":
+    if d.tempat in ("kelas", "kegiatan"):  # agenda: persiapan selesai sebelum hari H
         return d.tanggal - timedelta(days=1), None
     jam_tenggat = d.jam or time(23, 59)
     return d.tanggal, max(0, menit(jam_tenggat) - BATAS_SEBELUM_KUMPUL)
@@ -277,6 +280,11 @@ def susun_greedy(tugas, hari):
 # Susun rencana dari database
 # ---------------------------------------------------------------------------
 
+def kapasitas_dasar(maks_jam_belajar, komponen):
+    """Kapasitas sesi persiapan (jam) sebelum penyesuaian stres dan tambahan khusus."""
+    return max(0.5, maks_jam_belajar - 0.5 * (komponen["jam_kuliah"] + komponen["jam_kegiatan_efektif"]))
+
+
 def _profil(user_id):
     profil = db.session.get(Profil, user_id)
     if profil is None:
@@ -357,6 +365,8 @@ def bangun_masalah(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, sekaran
         daftar_deadline = beban.deadline_aktif(user_id)
         agenda = beban.agenda_per_hari(mulai, jumlah, user_id)
         kumpul = beban.kumpul_per_hari(mulai, jumlah, user_id)
+        kegiatan = beban.kegiatan_per_hari(mulai, jumlah, user_id)
+        jam_aktif = float(profil.jam_aktif or beban.JAM_AKTIF_DEFAULT)
         khusus_map = {
             k.tanggal: k
             for k in KapasitasKhusus.query.filter(
@@ -378,13 +388,14 @@ def bangun_masalah(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, sekaran
             tgl = mulai + timedelta(days=i)
             kuliah = [j for j in jadwal if j.hari == tgl.weekday()]
             tetap_hari = [s for s in tetap if s.tanggal == tgl]
-            # Skor beban hari itu sebelum sesi baru ditaruh (tanpa batas atas 10)
-            dasar = beban.skor_hari(tgl, user_id, jadwal, daftar_deadline,
-                                    {tgl: sum(s.menit for s in tetap_hari) / 60}, agenda, kumpul)
-            skor = sum(dasar["sumbangan"].values())
+            # Persen beban hari itu sebelum sesi baru ditaruh (sesi tetap sudah ikut dihitung)
+            dasar = beban.beban_hari(tgl, user_id, jadwal, daftar_deadline,
+                                     {tgl: sum(s.menit for s in tetap_hari) / 60}, agenda, kumpul,
+                                     kegiatan, jam_aktif)
+            persen = dasar["persen"]
             stres = prediksi.prediksi(model, prediksi.fitur_hari(asumsi, dasar["komponen"])) if model else None
 
-            kapasitas = max(0.5, profil.maks_jam_belajar - 0.5 * dasar["komponen"]["jam_kuliah"]) * 60
+            kapasitas = kapasitas_dasar(profil.maks_jam_belajar, dasar["komponen"]) * 60
             if stres is not None and stres >= prediksi.BATAS_STRES_BERAT:
                 kapasitas *= 1 - POTONG_KAPASITAS_STRES
             khusus = khusus_map.get(tgl)
@@ -398,14 +409,17 @@ def bangun_masalah(user_id=DEFAULT_USER_ID, mulai=None, horizon=HORIZON, sekaran
             darurat = jam_darurat_menit if tutup - buka >= SLOT else 0
             libur_hari = tgl.weekday() in libur and not (khusus and khusus.buka_libur)
             sibuk = [(menit(j.jam_mulai), menit(j.jam_selesai) + JEDA_SETELAH_KULIAH) for j in kuliah]
+            sibuk += [(menit(x["jam_mulai"]), menit(x["jam_selesai"]) + layanan_kegiatan.jeda_setelah(x["tingkat"]))
+                      for x in kegiatan.get(tgl, [])]
             sibuk += [sibuk_sesi(menit(s.jam_mulai), menit(s.jam_selesai)) for s in tetap_hari]
             hari[tgl] = {
                 "kapasitas": max(0, kapasitas),
                 "kapasitas_normal": max(0, kapasitas),
                 "darurat": darurat,
                 "sebelumnya": sebelumnya_per_hari.get(tgl, {}),
-                "beban": skor,
-                "skor": skor,
+                "beban": persen,
+                "persen": persen,
+                "persen_per_blok": SLOT / 60 / jam_aktif * 100,
                 "stres": stres,
                 "libur": libur_hari,
                 "buka": buka,
@@ -599,17 +613,17 @@ def pesan_dipindah(jumlah):
 def _metrik(m, sesi, kurang, detik):
     tambahan = {}
     for s in sesi:
-        jam_sesi = (s["selesai"] - s["mulai"]) / 60
-        tambahan[s["tanggal"]] = tambahan.get(s["tanggal"], 0) + beban.BOBOT["jam_persiapan"] * jam_sesi
-    skor = [h["skor"] + tambahan.get(tgl, 0) for tgl, h in m["hari"].items()]
+        per_blok = m["hari"].get(s["tanggal"], {}).get("persen_per_blok", SLOT / 60 / beban.JAM_AKTIF_DEFAULT * 100)
+        tambahan[s["tanggal"]] = tambahan.get(s["tanggal"], 0) + (s["selesai"] - s["mulai"]) / SLOT * per_blok
+    persen = [h["persen"] + tambahan.get(tgl, 0) for tgl, h in m["hari"].items()]
     jarak = []
     for t in m["tugas"]:
         tanggal = [s["tanggal"] for s in sesi if s["deadline_id"] == t["id"]]
         if tanggal:
             jarak.append((t["tenggat"] - max(tanggal)).days)
     return {
-        "beban_puncak": round(max(skor, default=0), 1),
-        "hari_badai": sum(1 for x in skor if x > 8),
+        "beban_puncak": round(max(persen, default=0)),
+        "hari_penuh": sum(1 for x in persen if x > beban.BATAS_PENUH),
         "kurang": None if kurang is None else len(kurang),
         "jarak_sesi_terakhir": round(sum(jarak) / len(jarak), 1) if jarak else None,
         "waktu_ms": None if detik is None else round(detik * 1000),
@@ -1105,7 +1119,7 @@ def pindahkan(s, tanggal, mulai, user_id=DEFAULT_USER_ID, hari_ini=None):
     if akhir > 24 * 60 - 1:
         raise SesiError("Sesi jadi melewati tengah malam.")
     if not sebelum_batas(s.deadline, tanggal, akhir):
-        batas = "sebelum hari H" if s.deadline.tempat == "kelas" else "paling lambat 1 jam sebelum tenggat"
+        batas = "sebelum hari H" if s.deadline.tempat in ("kelas", "kegiatan") else "paling lambat 1 jam sebelum tenggat"
         raise SesiError(f"Persiapan {s.deadline.judul} harus {batas}.")
     for j in _jadwal_aktif(user_id):
         if j.hari == tanggal.weekday() and awal < menit(j.jam_selesai) and menit(j.jam_mulai) < akhir:

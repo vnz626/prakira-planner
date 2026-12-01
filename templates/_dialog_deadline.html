@@ -6,6 +6,7 @@
         data-url-selesai="{{ url_for('rencana.deadline_selesai', id=0) }}"
         data-url-hapus="{{ url_for('rencana.deadline_hapus', id=0) }}"
         data-url-pertemuan="{{ url_for('api.pertemuan') }}"
+        data-url-kemunculan="{{ url_for('api.kemunculan_satu_kegiatan', id=0) }}"
         data-url-estimasi="{{ url_for('api.saran_estimasi') }}"
         {% if gagal %}data-buka-otomatis data-isi='{{ dict(dialog.form.to_dict(), id=dialog.id)|tojson }}'{% endif %}>
   <div class="lembar-pegangan" aria-hidden="true"></div>
@@ -23,6 +24,15 @@
       <label>Nama singkat (opsional)
         <input type="text" name="singkatan" maxlength="30" placeholder="Presentasi AI">
       </label>
+
+      <fieldset>
+        <legend>Kategori</legend>
+        <div class="pilihan-chip">
+          {% for kode, k in kategori_semua.items() %}
+            <label class="chip-kat kat-{{ kode }}"><input type="radio" name="kategori" value="{{ kode }}" {{ 'checked' if kode == 'akademik' }}><span><i class="ti {{ k.ikon }}" aria-hidden="true"></i>{{ k.nama }}</span></label>
+          {% endfor %}
+        </div>
+      </fieldset>
 
       <div class="baris-pilihan">
         <fieldset>
@@ -46,8 +56,9 @@
       <fieldset>
         <legend>Kapan?</legend>
         <div class="pilihan-kartu">
-          <label><input type="radio" name="tempat" value="kelas"><span><b>Terjadi di kelas</b><small>Presentasi, kuis, ujian</small></span></label>
-          <label><input type="radio" name="tempat" value="kumpul"><span><b>Dikumpulkan</b><small>Tugas, laporan, makalah</small></span></label>
+          <label data-untuk-kategori="akademik"><input type="radio" name="tempat" value="kelas"><span><b>Terjadi di kelas</b><small>Presentasi, kuis, ujian</small></span></label>
+          <label data-untuk-kategori="non"><input type="radio" name="tempat" value="kegiatan"><span><b>Di kegiatan</b><small>Presentasi di rapat, hari H acara</small></span></label>
+          <label><input type="radio" name="tempat" value="kumpul"><span><b>Dikumpulkan</b><small>Tugas, laporan, proposal</small></span></label>
         </div>
         <div class="kotak-lembut" data-panel-tempat="kelas">
           <div class="form-baris">
@@ -64,6 +75,22 @@
             </label>
           </div>
           <p class="teks-pendukung" id="info-pertemuan">{{ 'Belum ada jadwal kuliah. Impor jadwal dulu.' if not jadwal }}</p>
+        </div>
+        <div class="kotak-lembut" data-panel-tempat="kegiatan">
+          <div class="form-baris">
+            <label>Kegiatan
+              <select name="kegiatan_id">
+                <option value="">Pilih kegiatan</option>
+                {% for k in pilihan_kegiatan %}
+                  <option value="{{ k.id }}" data-kategori="{{ k.kategori }}" data-info="{{ k.jam_mulai.strftime('%H.%M') }}–{{ k.jam_selesai.strftime('%H.%M') }}{{ ' · ' ~ k.tempat if k.tempat }}">{{ k.judul }} ({{ ('tiap ' ~ nama_hari_semua[k.hari]) if k.berulang == 'mingguan' else k.tanggal.strftime('%d/%m') }})</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label>Tanggal
+              <select name="kemunculan"><option value="">Pilih kegiatan dulu</option></select>
+            </label>
+          </div>
+          <p class="teks-pendukung" id="info-kemunculan">{{ 'Belum ada kegiatan. Tambahkan kegiatannya dulu lewat Tambah, Kegiatan.' if not pilihan_kegiatan }}</p>
         </div>
         <div class="kotak-lembut" data-panel-tempat="kumpul">
           <div class="form-baris">

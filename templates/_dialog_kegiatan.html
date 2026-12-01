@@ -1,0 +1,97 @@
+{# Dialog tambah / detail / edit kegiatan non-akademik (arahan Workload 2.5). Diisi static/js/kegiatan.js. #}
+<dialog class="lembar lembar-lebar" id="dialog-kegiatan" aria-labelledby="judul-kegiatan"
+        data-url="{{ url_for('api.tambah_kegiatan') }}"
+        data-url-satu="{{ url_for('api.ubah_kegiatan', id=0) }}"
+        data-url-libur="{{ url_for('api.liburkan_kegiatan', id=0) }}"
+        data-url-ekstrak="{{ url_for('api.ekstrak_kegiatan') }}"
+        data-url-bentrok="{{ url_for('api.cek_bentrok_kegiatan') }}"
+        data-akhir-semester="{{ akhir_semester_default }}" data-hari-ini="{{ hari_ini_iso }}">
+  <div class="lembar-pegangan" aria-hidden="true"></div>
+  <div class="lembar-isi">
+    <div class="lembar-kepala">
+      <h2 class="judul-kartu" id="judul-kegiatan">Tambah kegiatan</h2>
+      <button type="button" class="tombol-ikon" data-tutup-dialog aria-label="Tutup"><i class="ti ti-x ikon" aria-hidden="true"></i></button>
+    </div>
+
+    {# Ringkasan saat dibuka dari blok di grid #}
+    <dl class="ringkas-jadwal ringkas-kegiatan" id="ringkas-kegiatan" hidden>
+      <dt class="sembunyi-visual">Kegiatan</dt><dd class="rj-nama" data-rk="judul"></dd>
+      <dt><i class="ti ti-category" aria-hidden="true"></i><span class="sembunyi-visual">Kategori</span></dt><dd data-rk="kategori"></dd>
+      <dt><i class="ti ti-clock" aria-hidden="true"></i><span class="sembunyi-visual">Waktu</span></dt><dd data-rk="waktu"></dd>
+      <dt><i class="ti ti-map-pin" aria-hidden="true"></i><span class="sembunyi-visual">Tempat</span></dt><dd data-rk="tempat"></dd>
+    </dl>
+
+    {# Ketik cepat: LLM mengisi form, pengguna tetap memeriksa lalu menekan Simpan #}
+    <div class="ketik-cepat" id="ketik-cepat">
+      <label for="isian-ketik-cepat">Tulis saja, misalnya: rapat BEM kamis jam 7 malam di sekre</label>
+      <div class="ketik-cepat-baris">
+        <input type="text" id="isian-ketik-cepat" maxlength="300" autocomplete="off">
+        <button type="button" id="tombol-isi-otomatis"><i class="ti ti-sparkles ikon" aria-hidden="true"></i>Isi otomatis</button>
+      </div>
+      <p class="catatan-kecil" id="status-ketik-cepat" role="status"></p>
+    </div>
+
+    <form id="form-kegiatan" novalidate>
+      <label>Judul
+        <input type="text" name="judul" maxlength="120" required placeholder="Rapat BEM">
+      </label>
+
+      <fieldset>
+        <legend>Kategori</legend>
+        <div class="pilihan-chip">
+          {% for kode, k in kategori_kegiatan.items() %}
+            <label class="chip-kat kat-{{ kode }}"><input type="radio" name="kategori" value="{{ kode }}"><span><i class="ti {{ k.ikon }}" aria-hidden="true"></i>{{ k.nama }}</span></label>
+          {% endfor %}
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Waktu</legend>
+        <div class="segmen segmen-radio jarak-bawah">
+          <label><input type="radio" name="berulang" value="sekali" checked><span>Sekali</span></label>
+          <label><input type="radio" name="berulang" value="mingguan"><span>Tiap minggu</span></label>
+        </div>
+        <div class="form-baris form-baris-3">
+          <label data-untuk-berulang="sekali">Tanggal <input type="date" name="tanggal" min="{{ hari_ini_iso }}"></label>
+          <label data-untuk-berulang="mingguan" hidden>Hari
+            <select name="hari">
+              {% for h in nama_hari_semua %}<option value="{{ loop.index0 }}">{{ h }}</option>{% endfor %}
+            </select>
+          </label>
+          <label>Mulai <input type="time" name="jam_mulai" required></label>
+          <label>Selesai <input type="time" name="jam_selesai" required></label>
+        </div>
+        <label data-untuk-berulang="mingguan" hidden>Berlaku sampai
+          <input type="date" name="berlaku_sampai">
+          <span class="catatan-kecil">Bawaan akhir semester. Kosongkan kalau tanpa batas.</span>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Tingkat beban</legend>
+        <div class="pilihan-kartu pilihan-tingkat">
+          {% for kode, t in tingkat_kegiatan.items() %}
+            <label><input type="radio" name="tingkat" value="{{ kode }}" {{ 'checked' if kode == 'normal' }}><span><b>{{ kode|capitalize }}</b><small>{{ t.teks }}</small></span></label>
+          {% endfor %}
+        </div>
+      </fieldset>
+
+      <div class="form-baris">
+        <label>Tempat (opsional) <input type="text" name="tempat" maxlength="120" placeholder="Sekre BEM"></label>
+        <label>Catatan (opsional) <input type="text" name="catatan" maxlength="1000"></label>
+      </div>
+
+      <p class="kotak-peringatan" id="bentrok-kegiatan" role="status" hidden></p>
+      <p class="pesan pesan-error" id="error-kegiatan" role="alert" hidden></p>
+    </form>
+
+    <div class="aksi-form aksi-lengket">
+      <button type="submit" form="form-kegiatan" class="tombol-utama" id="tombol-simpan-kegiatan"><i class="ti ti-check ikon" aria-hidden="true"></i>Simpan</button>
+      <button type="button" data-tutup-dialog>Batal</button>
+      <div class="dorong-kanan aksi-edit" id="aksi-edit-kegiatan" hidden>
+        <button type="button" class="tombol-teks" id="tombol-libur-kegiatan" hidden><i class="ti ti-calendar-off ikon" aria-hidden="true"></i><span>Liburkan minggu ini saja</span></button>
+        <button type="button" class="tombol-teks tombol-bahaya" id="tombol-hapus-kegiatan"><i class="ti ti-trash ikon" aria-hidden="true"></i><span>Hapus semua</span></button>
+      </div>
+    </div>
+  </div>
+</dialog>

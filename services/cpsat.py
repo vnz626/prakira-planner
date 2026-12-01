@@ -17,7 +17,10 @@ Tujuan     (diminimalkan)
            + BOBOT_LIBUR_KEJAR x blok kejar di hari libur
            + BOBOT_LIBUR x blok non-kejar di hari libur
            + PENALTI_UBAH x |x[d,t] - sebelumnya[d,t]|
-           + beban puncak, badai, mepet, stres, luar horizon, jumlah sesi
+           + beban puncak (persen), hari Penuh (> 85%), mepet, stres, luar horizon, jumlah sesi
+
+Beban tetap tiap hari (`hari[t]["persen"]`) adalah persen beban tanpa sesi persiapan yang sedang
+disusun; tiap blok 30 menit menambah `persen_per_blok` (0,5 jam / jam aktif x 100).
 """
 
 import copy
@@ -32,11 +35,11 @@ BOBOT_DARURAT = 60
 BOBOT_LIBUR_KEJAR = 90
 PENALTI_UBAH = 4
 BOBOT_PUNCAK = 2
-BOBOT_BADAI = 1
+BOBOT_PENUH = 1
 BOBOT_LIBUR = 300
 BOBOT_LUAR_HORIZON = 2
-AMBANG_BADAI = 80
-SKOR_PER_BLOK = round(beban.BOBOT["jam_persiapan"] * penjadwal.SLOT / 60 * 10)
+AMBANG_PENUH = beban.BATAS_PENUH  # persen
+PERSEN_PER_BLOK_DEFAULT = penjadwal.SLOT / 60 / beban.JAM_AKTIF_DEFAULT * 100
 PENALTI_SESI = 4
 
 
@@ -181,8 +184,9 @@ def susun_cpsat(tugas, hari):
         model.Add(sum(pilihan_hari) + kurang[d] == sisa_blok)
         tujuan.append(SKALA * _penalti_kurang_tugas(t, tgl_awal) * kurang[d])
 
-    dasar = {tgl: int(round(h.get("skor", 0) * 10)) for tgl, h in hari.items()}
-    batas_atas = max(dasar.values(), default=0) + 96 * SKOR_PER_BLOK
+    dasar = {tgl: int(round(h.get("persen", 0))) for tgl, h in hari.items()}
+    per_blok = {tgl: max(1, int(round(h.get("persen_per_blok", PERSEN_PER_BLOK_DEFAULT)))) for tgl, h in hari.items()}
+    batas_atas = max(dasar.values(), default=0) + 96 * max(per_blok.values(), default=1)
     puncak = model.NewIntVar(max(dasar.values(), default=0), batas_atas, "puncak")
     for tgl, daftar in per_hari_semua.items():
         kap_blok = int(hari[tgl]["kapasitas"] // penjadwal.SLOT)
@@ -192,10 +196,10 @@ def susun_cpsat(tugas, hari):
         if tgl in per_hari_non_kejar:
             model.Add(sum(per_hari_non_kejar[tgl]) <= kap_blok)
         tujuan.append(SKALA * BOBOT_DARURAT * darurat_dipakai)
-        model.Add(puncak >= dasar[tgl] + SKOR_PER_BLOK * sum(daftar))
+        model.Add(puncak >= dasar[tgl] + per_blok[tgl] * sum(daftar))
         lebih = model.NewIntVar(0, batas_atas, f"lebih_{tgl}")
-        model.Add(lebih >= dasar[tgl] + SKOR_PER_BLOK * sum(daftar) - AMBANG_BADAI)
-        tujuan.append(SKALA * BOBOT_BADAI * lebih)
+        model.Add(lebih >= dasar[tgl] + per_blok[tgl] * sum(daftar) - AMBANG_PENUH)
+        tujuan.append(SKALA * BOBOT_PENUH * lebih)
     tujuan.append(SKALA * BOBOT_PUNCAK * puncak)
     model.Minimize(sum(tujuan))
 
@@ -236,13 +240,13 @@ def susun_cpsat(tugas, hari):
         hari_greedy = copy.deepcopy(semula)
         sesi_greedy, kurang_greedy = penjadwal.susun_greedy(tugas, hari_greedy)
         tugas_map = {t["id"]: t for t in tugas}
-        skor_cpsat = sum(
+        penalti_cpsat = sum(
             _penalti_kurang_tugas(tugas_map[did], tgl_awal) * m_ for did, m_ in masih_kurang.items()
         )
-        skor_greedy = sum(
+        penalti_greedy = sum(
             _penalti_kurang_tugas(tugas_map[did], tgl_awal) * m_ for did, m_ in kurang_greedy.items()
         )
-        if skor_greedy < skor_cpsat:
+        if penalti_greedy < penalti_cpsat:
             hari.update(hari_greedy)
             return sesi_greedy, kurang_greedy
     return hasil + tambahan, masih_kurang

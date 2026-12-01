@@ -357,3 +357,92 @@ def riwayat_checkin(user_id=DEFAULT_USER_ID):
                        "stres-rendah" if c.stres <= 3 else "stres-sedang" if c.stres <= 6 else "stres-tinggi",
     } for c in daftar]
 
+
+
+
+# ---------------------------------------------------------------------------
+# Komposisi minggu (arahan Workload 4.6)
+# ---------------------------------------------------------------------------
+
+def _label_minggu(senin):
+    akhir = senin + timedelta(days=6)
+    bulan = lambda t: ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"][t.month - 1]
+    if senin.month == akhir.month:
+        return f"{senin.day}–{akhir.day} {bulan(akhir)}"
+    return f"{senin.day} {bulan(senin)}–{akhir.day} {bulan(akhir)}"
+
+
+def _selisih(sekarang, lalu, satuan):
+    beda = round(sekarang - lalu, 1)
+    if abs(beda) < 0.05:
+        return "sama dengan minggu lalu"
+    teks = str(abs(beda)).replace(".0", "").replace(".", ",")
+    return f"{'+' if beda > 0 else '−'}{teks} {satuan} dari minggu lalu"
+
+
+def ringkas_komposisi(daftar_minggu):
+    """Fungsi murni: [{"per_kategori", "hari_penuh"}] urut lama -> baru, menjadi angka ringkas,
+    selisih dengan minggu lalu, dan satu kalimat temuan."""
+    from services.beban import NAMA_SEGMEN
+    from services.kegiatan import KATEGORI_KEGIATAN
+
+    for m in daftar_minggu:
+        k = m["per_kategori"]
+        m["total"] = round(sum(k.values()), 1)
+        m["akademik"] = round(k.get("akademik", 0) + k.get("persiapan", 0), 1)
+        m["non_akademik"] = round(sum(k.get(x, 0) for x in KATEGORI_KEGIATAN), 1)
+    ini, lalu = daftar_minggu[-1], (daftar_minggu[-2] if len(daftar_minggu) > 1 else None)
+
+    def porsi(m, kat):
+        return round(m["per_kategori"].get(kat, 0) / m["total"] * 100) if m and m["total"] else 0
+
+    calon = [k for k in KATEGORI_KEGIATAN if ini["per_kategori"].get(k)]
+    dominan = max(calon, key=lambda k: ini["per_kategori"][k]) if calon else None
+    if dominan:
+        nama, p_ini, p_lalu = NAMA_SEGMEN[dominan], porsi(ini, dominan), porsi(lalu, dominan)
+        if lalu is None or p_ini == p_lalu:
+            arah = "sama seperti minggu lalu" if lalu else ""
+        else:
+            arah = f"{'naik' if p_ini > p_lalu else 'turun'} dari {p_lalu}%"
+        temuan = f"{nama} memakai {p_ini}% waktumu minggu ini" + (f", {arah}." if arah else ".")
+    elif ini["total"]:
+        temuan = "Minggu ini isinya kuliah dan persiapan. Catat rapat atau kerja supaya gambaran bebanmu lengkap."
+    else:
+        temuan = "Belum ada jam terisi minggu ini."
+    return {
+        "minggu": daftar_minggu, "ini": ini, "dominan": dominan,
+        "dominan_nama": NAMA_SEGMEN[dominan].lower() if dominan else None,
+        "selisih": {
+            "total": _selisih(ini["total"], lalu["total"], "jam") if lalu else "",
+            "akademik": _selisih(ini["akademik"], lalu["akademik"], "jam") if lalu else "",
+            "non_akademik": _selisih(ini["non_akademik"], lalu["non_akademik"], "jam") if lalu else "",
+            "hari_penuh": _selisih(ini["hari_penuh"], lalu["hari_penuh"], "hari") if lalu else "",
+        },
+        "temuan": temuan,
+    }
+
+
+def komposisi_minggu(user_id=DEFAULT_USER_ID, jumlah=4):
+    """Jam terisi per kategori untuk `jumlah` minggu terakhir (Senin-Minggu, minggu ini paling akhir)."""
+    from services import beban
+
+    hari_ini = waktu.hari_ini()
+    senin_ini = hari_ini - timedelta(days=hari_ini.weekday())
+    daftar = []
+    for k in range(jumlah - 1, -1, -1):
+        senin = senin_ini - timedelta(weeks=k)
+        hari = beban.prakiraan_beban(senin, 7, user_id)["hari"]
+        per_kat = {kat: 0.0 for kat in beban.URUTAN_SEGMEN[:-1]}
+        for h in hari:
+            for seg in h["segmen"]:
+                if seg["kategori"] in per_kat:
+                    per_kat[seg["kategori"]] += seg["jam"]
+        daftar.append({"label": _label_minggu(senin), "per_kategori": {k: round(v, 1) for k, v in per_kat.items()},
+                       "hari_penuh": sum(1 for h in hari if h["level"] == "penuh")})
+    hasil = ringkas_komposisi(daftar)
+    hasil["grafik"] = {
+        "label": [m["label"] for m in daftar],
+        "seri": [{"kategori": kat, "nama": beban.NAMA_SEGMEN[kat], "data": [m["per_kategori"][kat] for m in daftar]}
+                 for kat in beban.URUTAN_SEGMEN[:-1] if any(m["per_kategori"][kat] for m in daftar)],
+    }
+    return hasil

@@ -1,18 +1,23 @@
 {% extends "base.html" %}
-{% from "_ikon_cuaca.html" import ikon_cuaca, template_ikon_cuaca %}
+{% from "_batang_beban.html" import batang_beban, label_level, legenda_kategori %}
 {% block title %}Beranda{% endblock %}
 
-{% macro label_hari(h, loop) -%}
-  {%- if loop.index0 == 0 %}Hari ini{% elif loop.index0 == 1 %}Besok{% else %}{{ h.hari[:3] }}, {{ h.tanggal[8:10]|int }}{% endif -%}
-{%- endmacro %}
 {% macro angka(x) -%}{{ x|string|replace('.0', '')|replace('.', ',') }}{%- endmacro %}
 
+{# Satu baris isi hari: ikon kategori, jam, judul, tempat. Sesi persiapan punya kotak centang. #}
 {% macro baris_kegiatan(b) %}
-  <li class="agenda-{{ b.tipe }} {{ 'dl-' ~ b.warna if b.tipe != 'kuliah' }} {{ 'selesai' if b.tipe == 'sesi' and b.selesai }}">
-    <span class="jam-hp">{{ b.mulai.strftime('%H.%M') }}</span>
-    <span class="agenda-isi">
-      <strong>{% if b.tipe == 'sesi' and b.selesai %}<i class="ti ti-circle-check ikon-selesai" aria-hidden="true"></i> {% endif %}{{ b.label }}</strong>
-      <span>{{ b.sub }}{% if b.tipe == 'kuliah' and b.agenda %} · {{ b.agenda.kata }}: {{ b.agenda.judul }}{% endif %}</span>
+  {% set kat = 'akademik' if b.tipe == 'kuliah' else b.kategori if b.tipe == 'kegiatan' else 'persiapan' if b.tipe == 'sesi' else 'tenggat' %}
+  <li class="isi-hari kat-{{ kat }} {{ 'dl-' ~ b.warna if b.tipe in ('sesi', 'tenggat') }} {{ 'selesai' if b.tipe == 'sesi' and b.selesai }} {{ 'lewat' if b.lewat }}">
+    <span class="isi-ikon" aria-hidden="true">
+      {%- if b.tipe == 'kuliah' %}<i class="ti ti-school"></i>
+      {%- elif b.tipe == 'kegiatan' %}<i class="ti {{ b.ikon }}"></i>
+      {%- elif b.tipe == 'sesi' %}<i class="ti {{ 'ti-circle-check' if b.selesai else b.ikon }}"></i>
+      {%- else %}<i class="ti ti-flag"></i>{% endif -%}
+    </span>
+    <span class="isi-jam">{{ b.mulai.strftime('%H.%M') }}</span>
+    <span class="isi-teks">
+      <strong>{% if b.tipe == 'sesi' %}<i class="titik-dl" aria-hidden="true"></i>{% endif %}{{ b.label }}{% if b.tipe == 'kegiatan' and b.mingguan %} <i class="ti ti-repeat ikon-ulang" title="Tiap minggu" aria-label="tiap minggu"></i>{% endif %}</strong>
+      <span>{% if b.tipe == 'kuliah' %}{{ b.jam_teks }}{{ ' · ' ~ b.ruang_pendek if b.ruang_pendek }}{% elif b.tipe == 'kegiatan' %}{{ b.kategori_nama }} · {{ b.jam_teks }}{{ ' · ' ~ b.tempat if b.tempat }}{% else %}{{ b.sub }}{% endif %}{% if b.agenda %} · {{ b.agenda.kata }}: {{ b.agenda.judul }}{% endif %}</span>
     </span>
     {% if b.tipe == 'sesi' %}
       <button type="button" class="tombol-bulat" data-centang="{{ b.id }}" data-sesi='{{ b.data_sesi|tojson }}' aria-pressed="{{ 'true' if b.selesai else 'false' }}"
@@ -23,15 +28,14 @@
 
 {% block content %}
 <h1>Hai, {{ nama }}</h1>
-<span id="tautan-prakiraan" data-url="{{ url_for('api.prakiraan') }}" hidden></span>
 
-{# ---------------- Peringatan: deadline kurang waktu dan hari Badai ---------------- #}
+{# ---------------- Peringatan: deadline kurang waktu dan hari Penuh ---------------- #}
 <div id="peringatan-beranda"
      data-url-kapasitas="{{ url_for('api.tambah_kapasitas') }}"
      data-url-prioritas="{{ url_for('api.atur_prioritas', id=0) }}">
   {% for b in banner_kurang[:2] %}
     <div class="spanduk banner-kurang" role="status" data-banner-dl="{{ b.id }}" data-kurang-jam="{{ b.kurang_jam }}">
-      {{ ikon_cuaca('badai', 24) }}
+      <i class="ti ti-alert-triangle ikon-spanduk" aria-hidden="true"></i>
       <div class="banner-isi">
         <p><strong>Waktumu minggu ini tidak cukup untuk semua.</strong> {{ b.judul }} kurang {{ b.kurang_teks }} jam.</p>
         <div class="banner-aksi">
@@ -52,31 +56,76 @@
   {% endfor %}
   {% for p in peringatan[:2] %}
     <div class="spanduk" role="status">
-      {{ ikon_cuaca('badai', 24) }}
+      <i class="ti ti-alert-triangle ikon-spanduk" aria-hidden="true"></i>
       <p>{{ p.teks }}</p>
-      {% if p.jenis != 'badai' %}<a class="tombol" href="{{ url_for('rencana.halaman') }}">Lihat Rencana</a>{% endif %}
+      {% if p.jenis != 'penuh' %}<a class="tombol" href="{{ url_for('rencana.halaman') }}">Lihat Rencana</a>{% endif %}
     </div>
   {% endfor %}
 </div>
 
-{% if prakiraan.ada_data %}
-  {# ---------------- Kartu utama: hari ini (sebelum 18.00) atau besok ---------------- #}
-  {% set h = prakiraan.hari[fokus] %}
-  <section class="kartu-utama cuaca-{{ h.cuaca_kunci }}" id="kartu-utama" aria-live="polite" aria-labelledby="judul-utama">
-    <span class="utama-ikon" data-utama="ikon">{{ ikon_cuaca(h.cuaca_kunci, 48) }}</span>
-    <div class="utama-isi">
-      <h2 id="judul-utama" data-utama="label">{{ 'Besok' if fokus else 'Hari ini' }}, {{ h.label_tanggal }}</h2>
-      <p class="utama-skor"><b data-utama="skor">{{ h.skor|string|replace('.', ',') }}</b> <span data-utama="nama">{{ h.cuaca_nama }}</span></p>
-      <p class="utama-alasan" data-utama="alasan">{{ h.alasan_lengkap|capitalize }}</p>
-      <p class="utama-saran" data-utama="saran">{{ h.saran }}</p>
-      <p class="catatan-kecil" data-utama="stres" {% if h.stres is none %}hidden{% endif %}>
-        {% if h.stres is not none %}Dari polamu, hari seperti ini biasanya stres {{ h.stres|round|int }}/10.{% endif %}
-      </p>
+{# ---------------- 1. Kartu utama: hari ini (atau besok setelah 18.00) ---------------- #}
+{% set h = utama %}
+<section class="kartu kartu-utama level-{{ h.level }}" id="kartu-utama" aria-labelledby="judul-utama">
+  <div class="utama-kepala">
+    <div>
+      <h2 id="judul-utama">{{ label_fokus }}</h2>
+      <p class="utama-level">{{ label_level(h, besar=true) }}</p>
+      <p class="utama-jam"><b>{{ h.jam_terisi_teks }}</b> dari {{ h.jam_aktif_teks }} jam terisi
+        {%- if h.jam_memulihkan %} <span class="teks-pendukung">· {{ angka(h.jam_memulihkan) }} jam memulihkan tidak dihitung</span>{% endif %}</p>
     </div>
-  </section>
-{% endif %}
+    <span class="utama-persen" aria-hidden="true">{{ h.persen }}%</span>
+  </div>
+  {{ batang_beban(h, 'besar', kaki=false) }}
+  {% if h.lebih %}<p class="beban-lebih">{{ h.lebih_teks }}</p>{% endif %}
+  {{ legenda_kategori(h.segmen) }}
+  <p class="utama-alasan">{{ h.alasan_lengkap|capitalize }}{% if h.catatan_lengkap %} {{ h.catatan_lengkap }}{% endif %}</p>
 
-{# ---------------- Check-in: ajakan, atau satu baris ringkasan setelah diisi ---------------- #}
+  <div id="agenda-hari-ini" data-url-sesi="{{ url_for('api.ubah_sesi', id=0) }}">
+    <p class="catatan-kecil" id="pesan-sesi" role="status" hidden></p>
+    {% if sisa_hari_ini %}
+      <h3 class="judul-kecil">Belum dicatat hari ini</h3>
+      <ul class="daftar-isi-hari">{% for b in sisa_hari_ini %}{{ baris_kegiatan(b) }}{% endfor %}</ul>
+      <h3 class="judul-kecil">Besok</h3>
+    {% endif %}
+    {% if kegiatan %}
+      <ul class="daftar-isi-hari">{% for b in kegiatan %}{{ baris_kegiatan(b) }}{% endfor %}</ul>
+    {% else %}
+      <p class="teks-pendukung">Belum ada kuliah, kegiatan, atau sesi persiapan {{ 'besok' if fokus else 'hari ini' }}.</p>
+    {% endif %}
+  </div>
+  <p class="utama-saran"><i class="ti ti-bulb" aria-hidden="true"></i>{{ h.saran }}</p>
+  {% if h.stres is not none %}
+    <p class="catatan-kecil">Dari polamu, hari seperti ini biasanya stres {{ h.stres|round|int }}/10.{% if h.stres_whatif is not none %} Kalau tidurmu 8 jam, sekitar {{ angka(h.stres_whatif|round(1)) }}.{% endif %}</p>
+  {% endif %}
+</section>
+
+{# ---------------- 2. Minggu ini ---------------- #}
+<section class="kartu" id="minggu-ini" aria-labelledby="judul-minggu-ini">
+  <div class="kepala-kartu">
+    <h2 class="judul-kartu" id="judul-minggu-ini">Minggu ini</h2>
+    <a href="{{ url_for('rencana.halaman') }}">Buka Rencana</a>
+  </div>
+  {% if prakiraan.ada_data %}
+    <ol class="minggu-ringkas">
+      {% for m in minggu_ini %}
+        <li>
+          <a class="kartu-hari level-{{ m.level }} {{ 'hari-ini' if m.hari_ini }} {{ 'lewat' if m.lewat }}" href="{{ m.url }}"
+             aria-label="{{ m.aria }} Buka di Rencana.">
+            <span class="kh-nama">{{ m.nama_pendek }} <span class="kh-tgl">{{ m.tanggal_pendek }}</span>{% if m.hari_ini %} <em>Hari ini</em>{% endif %}</span>
+            {{ label_level(m) }}
+            {{ batang_beban(m, 'kecil', kaki=false) }}
+            <span class="kh-jam">{{ m.jam_terisi_teks }} / {{ m.jam_aktif_teks }} jam</span>
+          </a>
+        </li>
+      {% endfor %}
+    </ol>
+  {% else %}
+    <p class="teks-pendukung">Prakiraan beban muncul begitu jadwal kuliah, kegiatan, atau deadline diisi.</p>
+    <a class="tombol" href="{{ url_for('rencana.halaman') }}"><i class="ti ti-calendar-plus ikon" aria-hidden="true"></i>Isi di Rencana</a>
+  {% endif %}
+</section>
+
+{# ---------------- 3. Check-in: ajakan, atau satu baris ringkasan setelah diisi ---------------- #}
 <div id="bilah-checkin">
   {% if sudah_checkin %}
     <section class="bilah-checkin sudah" aria-label="Check-in hari ini">
@@ -102,49 +151,29 @@
   {% endif %}
 </div>
 
-{# ---------------- Prakiraan 7 hari ---------------- #}
-<section class="kartu" aria-labelledby="judul-prakiraan">
-  <h2 class="judul-kartu" id="judul-prakiraan">Prakiraan 7 hari</h2>
-  {% if prakiraan.ada_data %}
-    <div class="deret-cuaca" id="deret-cuaca" data-fokus="{{ fokus }}">
-      {% for h in prakiraan.hari %}
-        <button type="button" class="hari-cuaca cuaca-{{ h.cuaca_kunci }}" data-indeks="{{ loop.index0 }}"
-                aria-pressed="{{ 'true' if loop.index0 == fokus else 'false' }}" aria-controls="kartu-utama"
-                title="{{ h.alasan_lengkap }}">
-          <span class="hari-nama">{{ label_hari(h, loop) }}</span>
-          <span class="hari-ikon">{{ ikon_cuaca(h.cuaca_kunci, 32) }}</span>
-          <span class="cuaca-angka" data-skor>{{ h.skor|string|replace('.', ',') }}</span>
-          <span class="cuaca-kata" data-kata>{{ h.cuaca_nama }}</span>
-        </button>
-      {% endfor %}
-    </div>
-    <script type="application/json" id="data-prakiraan">{{ prakiraan|tojson }}</script>
-    {{ template_ikon_cuaca(48) }}
-  {% else %}
-    <p>Prakiraan muncul begitu jadwal kuliah atau deadline diisi.
-      <a href="{{ url_for('rencana.halaman') }}">Isi di Rencana</a>.</p>
-  {% endif %}
-</section>
-
-{# ---------------- Hari ini / besok: kuliah dan checklist sesi persiapan ---------------- #}
-<section class="kartu" aria-labelledby="judul-agenda">
+{# ---------------- 4. Deadline terdekat ---------------- #}
+<section class="kartu" id="deadline-terdekat" aria-labelledby="judul-deadline-terdekat">
   <div class="kepala-kartu">
-    <h2 class="judul-kartu" id="judul-agenda">{{ 'Besok' if fokus else 'Hari ini' }}</h2>
-    <a href="{{ url_for('rencana.halaman') }}">Buka Rencana</a>
+    <h2 class="judul-kartu" id="judul-deadline-terdekat">Deadline terdekat</h2>
+    {% if jumlah_deadline %}<a href="{{ url_for('rencana.halaman') }}">Lihat semua ({{ jumlah_deadline }})</a>{% endif %}
   </div>
-  <p class="catatan-kecil" id="pesan-sesi" role="status" hidden></p>
-  <div id="agenda-hari-ini" data-url-sesi="{{ url_for('api.ubah_sesi', id=0) }}">
-    {% if sisa_hari_ini %}
-      <h3 class="judul-kecil">Belum dicentang hari ini</h3>
-      <ul class="daftar-agenda">{% for b in sisa_hari_ini %}{{ baris_kegiatan(b) }}{% endfor %}</ul>
-      <h3 class="judul-kecil">Jadwal besok</h3>
-    {% endif %}
-    {% if kegiatan %}
-      <ul class="daftar-agenda">{% for b in kegiatan %}{{ baris_kegiatan(b) }}{% endfor %}</ul>
-    {% else %}
-      <p class="teks-pendukung">Tidak ada kuliah atau sesi persiapan {{ 'besok' if fokus else 'hari ini' }}.</p>
-    {% endif %}
-  </div>
+  {% if deadline_terdekat %}
+    <ul class="daftar-dl-ringkas">
+      {% for d in deadline_terdekat %}
+        <li class="dl-{{ d.warna }}">
+          <i class="ti {{ d.ikon_kategori }} ikon-kat kat-{{ d.kategori }}" aria-hidden="true"></i>
+          <span class="dlr-teks">
+            <strong><i class="titik-dl" aria-hidden="true"></i>{{ d.judul }}</strong>
+            <span>{{ d.tenggat }} · <span class="tingkat-{{ d.tingkat_h }}">{{ d.h }}</span></span>
+          </span>
+          <span class="dlr-progres">{{ d.progres }}%</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="teks-pendukung">Belum ada deadline. Tambahkan tugas atau agenda supaya sesi persiapannya disusun otomatis.</p>
+    <a class="tombol" href="{{ url_for('rencana.halaman') }}"><i class="ti ti-plus ikon" aria-hidden="true"></i>Tambah di Rencana</a>
+  {% endif %}
 </section>
 
 {# ---------------- Dialog check-in ---------------- #}
@@ -182,9 +211,11 @@
   </div>
 </dialog>
 {% include "_dialog_catat_sesi.html" %}
+{% include "_dialog_kegiatan.html" %}
 {% endblock %}
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/catat_sesi.js') }}"></script>
+<script src="{{ url_for('static', filename='js/kegiatan.js') }}"></script>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 {% endblock %}

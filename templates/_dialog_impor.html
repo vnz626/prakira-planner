@@ -47,13 +47,37 @@
       </div>
 
       {# --- File CSV/Excel/.ics --- #}
-      <form class="panel-impor" role="tabpanel" id="panel-file" hidden method="post" action="{{ url_for('rencana.impor') }}" enctype="multipart/form-data">
+      <form class="panel-impor" role="tabpanel" id="panel-file" hidden method="post" action="{{ url_for('rencana.impor') }}" enctype="multipart/form-data"
+            data-url-ics-kegiatan="{{ url_for('api.kegiatan_dari_ics') }}">
         <input type="hidden" name="aksi" value="impor">
         <input type="hidden" name="minggu" value="{{ senin.isoformat() }}">
-        <p class="teks-pendukung">CSV/Excel berkolom <code>matkul, hari, jam_mulai, jam_selesai, ruang</code>, atau file <code>.ics</code> dari Google Calendar.</p>
-        <label>File jadwal <input type="file" name="berkas" accept=".csv,.xlsx,.xls,.ics" required></label>
-        {% with pilihan = isian.get('tujuan', 'baru'), boleh_ganti = true %}{% include "_tujuan_jadwal.html" %}{% endwith %}
-        <div class="aksi-form"><button type="submit" class="tombol-utama"><i class="ti ti-upload ikon" aria-hidden="true"></i>Impor</button></div>
+        <fieldset>
+          <legend>Masukkan sebagai</legend>
+          <div class="segmen segmen-radio">
+            <label><input type="radio" name="masuk_sebagai" value="jadwal" checked><span>Jadwal kuliah</span></label>
+            <label><input type="radio" name="masuk_sebagai" value="kegiatan"><span>Kegiatan</span></label>
+          </div>
+        </fieldset>
+        <p class="teks-pendukung" data-untuk-sebagai="jadwal">CSV/Excel berkolom <code>matkul, hari, jam_mulai, jam_selesai, ruang</code>, atau file <code>.ics</code> dari Google Calendar.</p>
+        <p class="teks-pendukung" data-untuk-sebagai="kegiatan" hidden>File <code>.ics</code> dari Google Calendar. Acara berulang tiap minggu menjadi kegiatan rutin.</p>
+        <label>File <input type="file" name="berkas" accept=".csv,.xlsx,.xls,.ics" required></label>
+        <div class="form-baris" data-untuk-sebagai="kegiatan" hidden>
+          <label>Kategori untuk semua
+            <select name="kategori_ics">
+              {% for kode, k in kategori_kegiatan.items() %}<option value="{{ kode }}">{{ k.nama }}</option>{% endfor %}
+            </select>
+          </label>
+          <label>Tingkat beban untuk semua
+            <select name="tingkat_ics">
+              {% for kode, t in tingkat_kegiatan.items() %}<option value="{{ kode }}" {{ 'selected' if kode == 'normal' }}>{{ kode|capitalize }} · {{ t.teks }}</option>{% endfor %}
+            </select>
+          </label>
+        </div>
+        <div data-untuk-sebagai="jadwal">
+          {% with pilihan = isian.get('tujuan', 'baru'), boleh_ganti = true %}{% include "_tujuan_jadwal.html" %}{% endwith %}
+        </div>
+        <div class="aksi-form"><button type="submit" class="tombol-utama"><i class="ti ti-upload ikon" aria-hidden="true"></i>Impor</button>
+          <span class="teks-pendukung status-impor" role="status"></span></div>
       </form>
 
       {# --- Manual --- #}
@@ -64,6 +88,17 @@
         {% with pilihan = isian.get('tujuan', 'ada:' ~ (semester_aktif or '') if semua_semester else 'baru'), boleh_ganti = false %}{% include "_tujuan_jadwal.html" %}{% endwith %}
         <div class="aksi-form"><button type="submit" class="tombol-utama"><i class="ti ti-plus ikon" aria-hidden="true"></i>Tambah</button></div>
       </form>
+    </div>
+
+    {# --- Pratinjau impor .ics sebagai kegiatan (kategori dan tingkat bisa diubah per baris) --- #}
+    <div class="pratinjau-kegiatan" id="pratinjau-kegiatan" hidden data-url-massal="{{ url_for('api.simpan_kegiatan_massal') }}"
+         data-kategori='{{ opsi_kategori_kegiatan|tojson }}' data-tingkat='{{ opsi_tingkat_kegiatan|tojson }}'>
+      <p id="ringkasan-pratinjau-kegiatan" role="status"></p>
+      <ul class="daftar-error" id="error-pratinjau-kegiatan"></ul>
+      <ul class="daftar-pratinjau daftar-pratinjau-kegiatan" id="isi-pratinjau-kegiatan"></ul>
+      <div class="aksi-form">
+        <button type="button" class="tombol-utama" id="simpan-pratinjau-kegiatan"><i class="ti ti-check ikon" aria-hidden="true"></i>Simpan kegiatan</button>
+      </div>
     </div>
 
     {# --- Pratinjau hasil baca foto atau teks (bisa diedit) --- #}

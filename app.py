@@ -45,6 +45,24 @@ def create_app(config_class=Config):
     app.register_blueprint(profil_bp)
     app.register_blueprint(api_bp)
 
+    @app.context_processor
+    def konteks_kegiatan():
+        # Pilihan kategori/tingkat untuk dialog Kegiatan (dipakai di Beranda, Rencana, dan Profil)
+        from services import kegiatan as layanan_kegiatan
+        from services import waktu
+
+        hari_ini = waktu.hari_ini()
+        return {
+            "kategori_semua": layanan_kegiatan.KATEGORI,
+            "kategori_kegiatan": {k: layanan_kegiatan.KATEGORI[k] for k in layanan_kegiatan.KATEGORI_KEGIATAN},
+            "tingkat_kegiatan": layanan_kegiatan.TINGKAT,
+            "opsi_kategori_kegiatan": {k: layanan_kegiatan.KATEGORI[k]["nama"] for k in layanan_kegiatan.KATEGORI_KEGIATAN},
+            "opsi_tingkat_kegiatan": {k: k.capitalize() for k in layanan_kegiatan.TINGKAT},
+            "nama_hari_semua": layanan_kegiatan.NAMA_HARI,
+            "akhir_semester_default": layanan_kegiatan.akhir_semester(hari_ini).isoformat(),
+            "hari_ini_iso": hari_ini.isoformat(),
+        }
+
     register_commands(app)
     return app
 
@@ -77,7 +95,7 @@ def register_commands(app):
             click.echo("Tidak ada deadline aktif yang masih perlu dijadwalkan.")
             return
         click.echo(f"{data['jumlah_tugas']} deadline, {data['jumlah_hari']} hari\n")
-        baris = [("Beban puncak (skor hari terberat)", "beban_puncak"), ("Jumlah hari Badai (skor > 8)", "hari_badai"),
+        baris = [("Beban puncak (% hari terberat)", "beban_puncak"), ("Jumlah hari Penuh (> 85%)", "hari_penuh"),
                  ("Deadline kurang waktu", "kurang"), ("Rata-rata jarak sesi terakhir (hari)", "jarak_sesi_terakhir"),
                  ("Waktu komputasi (ms)", "waktu_ms")]
         kolom = [("Tanpa rencana", "tanpa_rencana"), ("Greedy", "greedy"), ("CP-SAT", "cpsat")]
@@ -85,29 +103,31 @@ def register_commands(app):
         for label, kunci in baris:
             nilai = [data["hasil"][k][kunci] for _, k in kolom]
             click.echo(label.ljust(40) + "".join(("-" if v is None else str(v)).rjust(15) for v in nilai))
-        click.echo("\nSkor beban di tabel ini tidak dibatasi 10 supaya perbedaannya terlihat.")
+        click.echo("\nPersen beban di tabel ini boleh melebihi 100 supaya perbedaannya terlihat.")
         if data["hasil"]["cpsat"]["metode"] != "cpsat":
             click.echo("PERHATIAN: CP-SAT gagal; kolom CP-SAT berisi hasil greedy.")
 
-    @app.cli.command("sebaran-cuaca")
+    @app.cli.command("sebaran-beban")
     @click.option("--hari", default=28, show_default=True, help="Jumlah hari ke depan.")
-    def sebaran_cuaca(hari):
-        """Mencetak jumlah hari per kategori cuaca (untuk memeriksa kalibrasi bobot skor)."""
+    def sebaran_beban(hari):
+        """Mencetak jumlah hari per level beban, rata-rata persen, dan 3 hari terberat (kalibrasi)."""
         from services import beban
 
         daftar = beban.prakiraan_beban(jumlah_hari=hari)["hari"]
         kelompok = {"Hari kuliah": [h for h in daftar if h["komponen"]["jam_kuliah"]],
                     "Tanpa kuliah": [h for h in daftar if not h["komponen"]["jam_kuliah"]]}
-        nama = [k[1] for k in beban.KATEGORI_CUACA]
-        click.echo(f"Sebaran cuaca {hari} hari ke depan\n")
-        click.echo("".ljust(16) + "".join(n.rjust(10) for n in nama) + "Total".rjust(10))
+        level = [(kunci, nama) for _, kunci, nama in beban.LEVEL]
+        click.echo(f"Sebaran beban {hari} hari ke depan (jam aktif {beban.angka(daftar[0]['jam_aktif'])} jam)\n")
+        click.echo("".ljust(16) + "".join(n.rjust(10) for _, n in level) + "Total".rjust(8) + "Rata-rata".rjust(12))
         for label, isi in [*kelompok.items(), ("Semua", daftar)]:
-            jumlah = [sum(1 for h in isi if h["cuaca_nama"] == n) for n in nama]
-            click.echo(label.ljust(16) + "".join(str(x).rjust(10) for x in jumlah) + str(len(isi)).rjust(10))
-        click.echo("\nHari Hujan dan Badai:")
-        for h in daftar:
-            if h["cuaca_kunci"] in ("hujan", "badai"):
-                click.echo(f"  {h['tanggal']} {h['hari']:<7} {h['skor']:>4}  {h['cuaca_nama']:<6} {h['alasan']}")
+            jumlah = [sum(1 for h in isi if h["level"] == k) for k, _ in level]
+            rata = f"{sum(h['persen'] for h in isi) / len(isi):.0f}%" if isi else "-"
+            click.echo(label.ljust(16) + "".join(str(x).rjust(10) for x in jumlah) + str(len(isi)).rjust(8)
+                       + rata.rjust(12))
+        click.echo("\n3 hari terberat:")
+        for h in sorted(daftar, key=lambda h: -h["persen"])[:3]:
+            catatan = f" {h['catatan']}" if h["catatan"] else ""
+            click.echo(f"  {h['tanggal']} {h['hari']:<7} {h['persen']:>4}%  {h['level_nama']:<7} {h['alasan']}{catatan}")
 
     @app.cli.command("rapikan-jadwal")
     @click.option("--ya", is_flag=True, help="Simpan tanpa bertanya.")

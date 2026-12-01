@@ -2,12 +2,15 @@
 
 Membuat:
 - jadwal kuliah contoh (Senin-Jumat, 2 hari kuliah pagi),
+- kegiatan non-akademik: Rapat BEM (Kamis), Latihan futsal (Selasa, memulihkan), Shift kafe
+  (Sabtu, berat), Rapat pleno Dies Natalis (sekali, minggu depan) + satu Rapat BEM yang diliburkan,
+- deadline non-akademik: Proposal Dies Natalis (kumpul) dan Presentasi konsep acara (di rapat pleno),
 - 7 deadline (4 sudah lewat, 3 akan datang, termasuk agenda di kelas beberapa minggu lagi)
   beserta sesi persiapan yang disusun otomatis,
 - 60 hari catatan harian (sampai kemarin) dengan cerita dan pemicu.
 
 Stres dibuat mengikuti pola dari dokumen rancangan:
-    stres = 8,4 - 0,7*tidur + 0,2*jam_kuliah
+    stres = 8,4 - 0,7*tidur + 0,2*jam_kuliah + 0,4*jam_kegiatan_efektif
             + 1*kuliah_pagi + 0,8*beban_deadline + noise
 ditambah penalti kuadrat untuk tidur > 8 jam,
 supaya Sweet Spot tidur punya titik optimum yang diketahui (lihat OPTIMUM_*).
@@ -27,11 +30,14 @@ from models import (
     ChatHistory,
     Deadline,
     JadwalKuliah,
+    Kegiatan,
+    KegiatanBatal,
     Profil,
     SesiPersiapan,
     db,
 )
 from services import estimasi, penjadwal
+from services.kegiatan import FAKTOR
 from services.sentimen import skor_sentimen
 
 random.seed(42)  # supaya hasil seeder selalu sama
@@ -77,6 +83,13 @@ DEADLINE = [
     ("Presentasi Kecerdasan Buatan", 3, 2, "presentasi", "Kecerdasan Buatan"),
     ("UAS Basis Data", 9, 3, "ujian", "Basis Data"),
     ("Presentasi Jaringan Komputer", 15, 2, "presentasi", "Jaringan Komputer"),
+]
+
+# --- Kegiatan rutin: (judul, kategori, tingkat, hari, mulai, selesai, tempat) ---
+KEGIATAN_RUTIN = [
+    ("Rapat BEM", "organisasi", "normal", 3, "19:00", "21:00", "Sekre BEM"),
+    ("Latihan futsal", "ukm", "memulihkan", 1, "16:00", "17:30", "GOR kampus"),
+    ("Shift kafe", "kerja", "berat", 5, "13:00", "18:00", "Kafe Senja"),
 ]
 
 # --- Cerita contoh per suasana, beserta pemicu yang cocok -----------------
@@ -125,6 +138,16 @@ def beban_kuliah(hari_ke):
     return jam_kuliah, kuliah_pagi
 
 
+def jam_kegiatan_efektif(hari_ke):
+    """Jam kegiatan rutin x faktor tingkat pada satu hari dalam seminggu."""
+    total = 0.0
+    for _, _, tingkat, hari, mulai, selesai, _ in KEGIATAN_RUTIN:
+        if hari == hari_ke:
+            m, s = ke_jam(mulai), ke_jam(selesai)
+            total += (s.hour * 60 + s.minute - m.hour * 60 - m.minute) / 60 * FAKTOR[tingkat]
+    return total
+
+
 def beban_deadline(tanggal, daftar_deadline):
     """Jumlah bobot deadline dibagi jarak harinya (deadline dalam 14 hari ke depan).
 
@@ -164,6 +187,7 @@ def buat_catatan(tanggal, daftar_deadline):
         8.4
         - 0.7 * tidur
         + 0.2 * jam_kuliah
+        + 0.4 * jam_kegiatan_efektif(hari_ke)
         + 1 * kuliah_pagi
         + 0.8 * beban
         + PENALTI_TIDUR * max(0.0, tidur - BATAS_TIDUR) ** 2
@@ -205,6 +229,10 @@ def kosongkan_data():
     """Hapus data lama milik profil default (profil sendiri tidak dihapus)."""
     for model in (SesiPersiapan, ChatHistory, CatatanHarian, Deadline, JadwalKuliah):
         model.query.filter_by(user_id=DEFAULT_USER_ID).delete()
+    ids = [k.id for k in Kegiatan.query.filter_by(user_id=DEFAULT_USER_ID)]
+    if ids:
+        KegiatanBatal.query.filter(KegiatanBatal.kegiatan_id.in_(ids)).delete(synchronize_session=False)
+    Kegiatan.query.filter_by(user_id=DEFAULT_USER_ID).delete()
     db.session.commit()
 
 
@@ -259,6 +287,29 @@ def seed():
             )
         )
 
+    # 2b. Kegiatan non-akademik (rutin sejak awal data catatan, supaya model personal ikut belajar)
+    senin_depan = hari_ini + timedelta(days=7 - hari_ini.weekday())
+    rutin = {}
+    for judul, kategori, tingkat, hari, mulai, selesai, tempat in KEGIATAN_RUTIN:
+        rutin[judul] = Kegiatan(user_id=DEFAULT_USER_ID, judul=judul, kategori=kategori, tingkat=tingkat,
+                                berulang="mingguan", hari=hari, jam_mulai=ke_jam(mulai), jam_selesai=ke_jam(selesai),
+                                tempat=tempat, berlaku_mulai=hari_ini - timedelta(days=JUMLAH_HARI),
+                                berlaku_sampai=hari_ini + timedelta(days=120))
+        db.session.add(rutin[judul])
+    pleno = Kegiatan(user_id=DEFAULT_USER_ID, judul="Rapat pleno Dies Natalis", kategori="organisasi",
+                     tingkat="berat", berulang="sekali", tanggal=senin_depan + timedelta(days=2),
+                     jam_mulai=time(19, 0), jam_selesai=time(22, 0), tempat="Aula rektorat")
+    db.session.add(pleno)
+    db.session.flush()
+    # Rapat BEM minggu depan libur
+    db.session.add(KegiatanBatal(kegiatan_id=rutin["Rapat BEM"].id, tanggal=senin_depan + timedelta(days=3)))
+    db.session.add(Deadline(user_id=DEFAULT_USER_ID, judul="Presentasi konsep acara", jenis="presentasi",
+                            kategori="organisasi", tempat="kegiatan", kegiatan_id=pleno.id, tanggal=pleno.tanggal,
+                            jam=pleno.jam_mulai, bobot=2, estimasi_jam=estimasi.patokan_jam("presentasi", 2)))
+    db.session.add(Deadline(user_id=DEFAULT_USER_ID, judul="Proposal Dies Natalis", jenis="tugas",
+                            kategori="organisasi", tempat="kumpul", tanggal=hari_ini + timedelta(days=13),
+                            jam=time(20, 0), bobot=2, estimasi_jam=5.0))
+
     # 3. Catatan harian 60 hari, berakhir kemarin
     #    (beberapa hari sengaja dikosongkan/tidak lengkap supaya realistis)
     hari_bolong = set(random.sample(range(JUMLAH_HARI), 3))
@@ -279,7 +330,8 @@ def seed():
 
     jumlah = CatatanHarian.query.filter_by(user_id=DEFAULT_USER_ID).count()
     print(f"Jadwal kuliah : {len(JADWAL)} sesi ({SEMESTER})")
-    print(f"Deadline      : {len(DEADLINE)}")
+    print(f"Deadline      : {len(DEADLINE) + 2} (2 non-akademik)")
+    print(f"Kegiatan      : {len(KEGIATAN_RUTIN)} rutin + 1 sekali")
     print(f"Sesi persiapan: {len(rencana['sesi'])}")
     print(f"Catatan harian: {jumlah} hari (sampai {hari_ini - timedelta(days=1)})")
     print(f"Sweet Spot asli: tidur {OPTIMUM_TIDUR:.2f} jam")

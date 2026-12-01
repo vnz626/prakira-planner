@@ -1,0 +1,46 @@
+{# Komponen batang beban (arahan Workload 4.3). Data dari services/beban.py (beban_hari).
+
+   batang_beban(h, ukuran, judul, kaki)
+     ukuran : "kecil" (8 px) atau "besar" (14 px)
+     judul  : teks di kiri atas (misalnya "Selasa, 1 Des"); None = tanpa baris kepala
+     kaki   : tampilkan alasan + "8,5 / 12 jam" di bawah batang
+
+   Segmen urut tetap (Akademik, Organisasi, Kerja, UKM/hobi, Pribadi, Persiapan, Beban lain),
+   lebar = jam efektif / jam aktif. Pembacaan layar memakai aria-label pembungkus. #}
+
+{% macro batang_beban(h, ukuran='kecil', judul=none, kaki=true) -%}
+<div class="beban beban-{{ ukuran }} level-{{ h.level }}" role="img" aria-label="{{ h.aria }}">
+  {%- if judul is not none %}
+  <div class="beban-kepala">
+    <span class="beban-judul">{{ judul }}</span>
+    <span class="label-level"><span class="titik-level" aria-hidden="true"></span>{{ h.level_nama }}</span>
+  </div>
+  {%- endif %}
+  <div class="batang{{ ' lebih' if h.lebih }}">
+    {%- for s in h.segmen if s.lebar > 0 -%}
+      <span class="seg seg-{{ s.kategori }}" style="width: {{ s.lebar }}%" data-tip="{{ s.tip }}"></span>
+    {%- endfor -%}
+  </div>
+  {%- if kaki %}
+  <div class="beban-kaki">
+    <span class="beban-alasan">{{ h.alasan }}{% if h.catatan %} · {{ h.catatan }}{% endif %}</span>
+    <span class="beban-jam">{{ h.jam_terisi_teks }} / {{ h.jam_aktif_teks }} jam</span>
+  </div>
+  {%- if h.lebih %}<p class="beban-lebih">{{ h.lebih_teks }}</p>{% endif %}
+  {%- endif %}
+</div>
+{%- endmacro %}
+
+{# Label level: titik 8 px + teks berwarna level #}
+{% macro label_level(h, besar=false) -%}
+<span class="label-level level-{{ h.level }}{{ ' label-besar' if besar }}"><span class="titik-level" aria-hidden="true"></span>{{ h.level_nama }}</span>
+{%- endmacro %}
+
+{# Legenda kategori yang ada di hari/minggu itu saja #}
+{% macro legenda_kategori(segmen, jam=true) -%}
+<ul class="legenda-kat">
+  {%- for s in segmen %}
+  <li><i class="kotak-kat seg-{{ s.kategori }}" aria-hidden="true"></i>{{ s.nama }}{% if jam %} <span>{{ s.jam|string|replace('.0', '')|replace('.', ',') }} jam</span>{% endif %}</li>
+  {%- endfor %}
+</ul>
+{%- endmacro %}

@@ -6,7 +6,8 @@
 
   const tinggiJam = () => Number(document.getElementById("papan").dataset.tinggiJam); // services/rencana.py
   const isi = () => document.getElementById("isi-rencana");
-  const keadaan = { hari: Number(isi().dataset.dipilih), tampilan: "minggu", sorot: null, dibuka: new Set() };
+  const keadaan = { hari: Number(isi().dataset.dipilih), tampilan: "minggu", sorot: null, dibuka: new Set(),
+    filterDl: "semua", filterKat: "semua" };
 
   const angka = (x) => String(Math.round(x * 10) / 10).replace(".", ",");
   const urlId = (templat, id) => templat.replace(/\/0(?=\/|$)/, "/" + id);
@@ -47,6 +48,30 @@
     // Saat satu deadline disorot, blok lain diredupkan
     papan.querySelectorAll(".blok, .blok-tenggat, .baris-hp").forEach((el) =>
       el.classList.toggle("redup", Boolean(keadaan.sorot) && el.dataset.dl !== keadaan.sorot));
+
+    // Filter kategori: blok kategori lain diredupkan (bukan disembunyikan) supaya konteks waktu tetap terlihat
+    if (keadaan.filterKat !== "semua" && !document.querySelector(`[data-filter-kat="${keadaan.filterKat}"]`)) keadaan.filterKat = "semua";
+    document.querySelectorAll("[data-filter-kat]").forEach((t) =>
+      t.setAttribute("aria-pressed", String(t.dataset.filterKat === keadaan.filterKat)));
+    papan.querySelectorAll("[data-kat]").forEach((el) =>
+      el.classList.toggle("redup-kat", keadaan.filterKat !== "semua" && el.dataset.kat !== keadaan.filterKat));
+    papan.querySelectorAll(".blok-tenggat").forEach((el) =>
+      el.classList.toggle("redup-kat", keadaan.filterKat !== "semua" && keadaan.filterKat !== "persiapan"));
+    papan.querySelectorAll("[data-legenda-kat]").forEach((el) =>
+      el.classList.toggle("redup-kat", keadaan.filterKat !== "semua" && el.dataset.legendaKat !== keadaan.filterKat));
+
+    // Filter panel deadline: Semua / Akademik / Non-akademik
+    document.querySelectorAll("[data-filter-dl]").forEach((t) =>
+      t.setAttribute("aria-pressed", String(t.dataset.filterDl === keadaan.filterDl)));
+    document.querySelectorAll(".baris-dl[data-grup]").forEach((el) => {
+      el.hidden = keadaan.filterDl !== "semua" && el.dataset.grup !== keadaan.filterDl;
+    });
+    document.querySelectorAll(".daftar-dl").forEach((ul) => {
+      const kosong = !Array.from(ul.children).some((li) => !li.hidden);
+      ul.hidden = kosong;
+      const judul = ul.previousElementSibling;
+      if (judul && judul.classList.contains("judul-kelompok")) judul.hidden = kosong;
+    });
   }
 
   function saringBannerBiarkan() {
@@ -76,6 +101,12 @@
     if (!r.ok || !baru) { location.reload(); return; }
     const gulung = window.scrollY;
     isi().replaceWith(baru);
+    // Data kegiatan dan pilihan kegiatan di dialog deadline ada di luar #isi-rencana
+    const dataBaru = dokumen.getElementById("data-kegiatan");
+    if (dataBaru) document.getElementById("data-kegiatan").textContent = dataBaru.textContent;
+    const pilihBaru = dokumen.querySelector('#form-deadline select[name="kegiatan_id"]');
+    const pilihLama = document.querySelector('#form-deadline select[name="kegiatan_id"]');
+    if (pilihBaru && pilihLama) pilihLama.replaceChildren(...pilihBaru.children);
     window.scrollTo(0, gulung);
     terapkan();
     saringBannerBiarkan();
@@ -204,6 +235,19 @@
   const setRadio = (nama, nilai) =>
     formDl.querySelectorAll(`input[name="${nama}"]`).forEach((r) => { r.checked = r.value === String(nilai); });
 
+  const pilihKegiatan = formDl.elements.kegiatan_id;
+  const pilihKemunculan = formDl.elements.kemunculan;
+
+  // Kategori menentukan pilihan tempat: "di kelas" hanya akademik, "di kegiatan" hanya non-akademik
+  function aturKategori() {
+    const akademik = (nilaiRadio("kategori") || "akademik") === "akademik";
+    formDl.querySelectorAll("[data-untuk-kategori]").forEach((l) => {
+      l.hidden = (l.dataset.untukKategori === "akademik") !== akademik;
+    });
+    const tempat = nilaiRadio("tempat");
+    if ((akademik && tempat === "kegiatan") || (!akademik && tempat === "kelas")) setRadio("tempat", "kumpul");
+  }
+
   function tampilkanTempat() {
     const tempat = nilaiRadio("tempat");
     dialogDl.querySelectorAll("[data-panel-tempat]").forEach((p) => {
@@ -211,7 +255,27 @@
       p.hidden = !aktif;
     });
     pilihMatkul.required = pilihPertemuan.required = tempat === "kelas";
+    pilihKegiatan.required = pilihKemunculan.required = tempat === "kegiatan";
     formDl.elements.tanggal.required = tempat === "kumpul";
+    pratinjau();
+  }
+
+  async function muatKemunculan(terpilih) {
+    const info = document.getElementById("info-kemunculan");
+    const opsi = pilihKegiatan.selectedOptions[0];
+    info.textContent = pilihKegiatan.value ? `Jam otomatis dari kegiatan: ${opsi.dataset.info}` : info.textContent;
+    pilihKemunculan.replaceChildren(new Option(pilihKegiatan.value ? "Pilih tanggal" : "Pilih kegiatan dulu", ""));
+    if (!pilihKegiatan.value) return pratinjau();
+    try {
+      const r = await fetch(urlId(dialogDl.dataset.urlKemunculan, pilihKegiatan.value));
+      (await r.json()).kemunculan.forEach((p) => pilihKemunculan.add(new Option(p.teks, p.tanggal)));
+      if (terpilih && !Array.from(pilihKemunculan.options).some((o) => o.value === terpilih)) {
+        pilihKemunculan.add(new Option(terpilih, terpilih), 1);
+      }
+      pilihKemunculan.value = terpilih || (pilihKemunculan.options.length === 2 ? pilihKemunculan.options[1].value : "");
+    } catch (e) {
+      info.textContent = "Gagal memuat tanggal kegiatan. Coba pilih lagi.";
+    }
     pratinjau();
   }
 
@@ -269,7 +333,8 @@
     const sisa = jam * (100 - progres) / 100;
     const sesi = jumlahBlok(Math.ceil(sisa * 2) * 30);
     const tempat = nilaiRadio("tempat");
-    const tanggal = tempat === "kelas" ? pilihPertemuan.value : formDl.elements.tanggal.value;
+    const tanggal = tempat === "kelas" ? pilihPertemuan.value
+      : tempat === "kegiatan" ? pilihKemunculan.value : formDl.elements.tanggal.value;
     const batas = tanggal
       ? new Date(tanggal + "T00:00:00").toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short" })
       : "tenggat";
@@ -282,12 +347,16 @@
     modeEdit = Boolean(data && data.id);
     formDl.reset();
     const nilai = Object.assign({ judul: "", singkatan: "", jenis: "tugas", bobot: 2, tempat: "kumpul", jadwal_id: "",
+      kategori: "akademik", kegiatan_id: "",
       tanggal: "", jam: "23:59", estimasi_jam: "", progres: 0, prioritas: false }, data || {});
     ["judul", "singkatan", "tanggal", "jam", "estimasi_jam"].forEach((n) => { formDl.elements[n].value = nilai[n]; });
     setRadio("jenis", nilai.jenis);
     setRadio("bobot", nilai.bobot);
+    setRadio("kategori", nilai.kategori || "akademik");
     setRadio("tempat", nilai.tempat);
     pilihMatkul.value = String(nilai.jadwal_id || "");
+    pilihKegiatan.value = String(nilai.kegiatan_id || "");
+    aturKategori();
 
     document.getElementById("judul-form-deadline").textContent = modeEdit ? "Edit deadline" : "Tambah deadline";
     formDl.action = modeEdit ? urlId(dialogDl.dataset.urlEdit, nilai.id) : dialogDl.dataset.urlTambah;
@@ -311,19 +380,26 @@
     tampilkanTempat();
     const pertemuan = nilai.pertemuan || (nilai.tempat === "kelas" ? nilai.tanggal : "");
     muatPertemuan(pertemuan);
+    muatKemunculan(nilai.kemunculan || (nilai.tempat === "kegiatan" ? nilai.tanggal : ""));
     muatEstimasi(pakaiSaran);
     if (!dialogDl.open) dialogDl.showModal();
   }
 
   formDl.addEventListener("change", (e) => {
-    if (e.target.name === "jenis") {
-      // Default: kuis, presentasi, dan ujian terjadi di kelas; sisanya dikumpulkan
-      setRadio("tempat", ["kuis", "presentasi", "ujian"].includes(e.target.value) ? "kelas" : "kumpul");
+    if (e.target.name === "kategori") {
+      aturKategori();
+      tampilkanTempat();
+    } else if (e.target.name === "jenis") {
+      // Default: kuis, presentasi, dan ujian terjadi di kelas (atau di kegiatan); sisanya dikumpulkan
+      const diAcara = ["kuis", "presentasi", "ujian"].includes(e.target.value);
+      const akademik = (nilaiRadio("kategori") || "akademik") === "akademik";
+      setRadio("tempat", diAcara ? (akademik ? "kelas" : "kegiatan") : "kumpul");
       tampilkanTempat();
       muatEstimasi(true);
     } else if (e.target.name === "bobot") muatEstimasi(true);
     else if (e.target.name === "tempat") tampilkanTempat();
     else if (e.target.name === "jadwal_id") muatPertemuan("");
+    else if (e.target.name === "kegiatan_id") muatKemunculan("");
     else pratinjau();
   });
   formDl.addEventListener("input", (e) => {
@@ -383,6 +459,16 @@
       terapkan();
     }
     else if ((el = t("[data-tampilan]"))) { keadaan.tampilan = el.dataset.tampilan; terapkan(); }
+    else if ((el = t("[data-filter-kat]"))) { keadaan.filterKat = el.dataset.filterKat; terapkan(); }
+    else if ((el = t("[data-filter-dl]"))) { keadaan.filterDl = el.dataset.filterDl; terapkan(); }
+    else if ((el = t("[data-buka-impor]"))) {
+      const menu = el.closest("details");
+      if (menu) menu.open = false;
+      const dialogImpor = document.getElementById("dialog-impor");
+      dialogImpor.showModal();
+      const tab = dialogImpor.querySelector(`[data-tab="${el.dataset.bukaImpor}"]`);
+      if (tab) tab.click();
+    }
     else if ((el = t("[data-sorot]"))) {
       keadaan.sorot = keadaan.sorot === el.dataset.sorot ? null : el.dataset.sorot;
       terapkan();
@@ -402,7 +488,11 @@
       try { localStorage.setItem(`prakira-abaikan-${id}`, String(kurang)); } catch (err) { /* abaikan */ }
       const banner = el.closest(".banner-kurang");
       if (banner) banner.hidden = true;
-    } else if (t("[data-deadline-baru]")) bukaDeadline(null, true);
+    } else if (t("[data-deadline-baru]")) {
+      const menu = t("[data-deadline-baru]").closest("details");
+      if (menu) menu.open = false;
+      bukaDeadline(null, true);
+    }
     else if ((el = t("[data-deadline]"))) bukaDeadline(JSON.parse(el.dataset.deadline), false);
     else if ((el = t("[data-sesi]"))) bukaSesi(JSON.parse(el.dataset.sesi));
     else if ((el = t("[data-jadwal]"))) bukaJadwal(el.dataset.jadwalId, JSON.parse(el.dataset.jadwal));
@@ -476,6 +566,11 @@
       daftar.innerHTML = "<li>Gagal memuat. Tutup lalu buka lagi.</li>";
     }
   }, true);
+
+  document.addEventListener("prakira:berubah", (e) => {
+    e.preventDefault();
+    muatUlang(e.detail);
+  });
 
   terapkan();
   saringBannerBiarkan();

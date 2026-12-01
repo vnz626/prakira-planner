@@ -80,13 +80,14 @@ JAM_FOKUS_BESOK = 18  # mulai jam ini, Beranda menampilkan besok
 
 
 def data_beranda():
-    """Data Beranda. Sebelum 18.00 fokusnya hari ini; mulai 18.00 fokusnya besok."""
+    """Data Beranda (arahan Workload 4.4).
+
+    Kartu utama: hari ini, atau besok mulai 18.00. "Minggu ini": Senin-Minggu kalender berjalan.
+    """
     sekarang = waktu.sekarang()
     hari_ini = sekarang.date()
     jadwal = layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif(), DEFAULT_USER_ID)
     prakiraan = beban.prakiraan_beban()
-    prediksi.tambahkan_stres(prakiraan["hari"])
-    rencana.lengkapi_saran(prakiraan["hari"], jadwal)
     profil = db.session.get(Profil, DEFAULT_USER_ID)
     libur = rencana.libur_pengguna()
     daftar_aktif = rencana.deadline_aktif_urut()
@@ -95,13 +96,24 @@ def data_beranda():
 
     fokus = 1 if sekarang.hour >= JAM_FOKUS_BESOK else 0
     tgl_fokus = hari_ini + timedelta(days=fokus)
+    utama = prakiraan["hari"][fokus]
+    prediksi.tambahkan_stres([utama])
+    rencana.lengkapi_saran([utama], jadwal, hari_ini=hari_ini)
+
+    senin = hari_ini - timedelta(days=hari_ini.weekday())
+    minggu = beban.prakiraan_beban(senin, 7)["hari"]
+    for i, h in enumerate(minggu):
+        tgl = senin + timedelta(days=i)
+        h.update(hari_ini=tgl == hari_ini, lewat=tgl < hari_ini, nama_pendek=h["hari"][:3],
+                 tanggal_pendek=rencana.tgl_pendek(tgl, hari=False),
+                 url=url_for("rencana.halaman", minggu=senin.isoformat(), pilih=tgl.isoformat()))
 
     def kegiatan(tgl):
-        senin = tgl - timedelta(days=tgl.weekday())
-        return rencana.data_minggu(senin, jadwal)["hari"][tgl.weekday()]["kegiatan"]
+        awal = tgl - timedelta(days=tgl.weekday())
+        return rencana.data_minggu(awal, jadwal)["hari"][tgl.weekday()]["kegiatan"]
 
     kegiatan_fokus = kegiatan(tgl_fokus)
-    # Malam hari: sesi hari ini yang belum dicentang tetap ditampilkan supaya bisa dicentang
+    # Malam hari: sesi hari ini yang belum dicatat tetap ditampilkan supaya bisa dicatat
     sisa_hari_ini = []
     if fokus:
         sisa_hari_ini = [b for b in kegiatan(hari_ini) if b["tipe"] == "sesi" and not b["selesai"]]
@@ -111,11 +123,16 @@ def data_beranda():
         "sudah_checkin": bool(catatan and (catatan.tidur is not None or catatan.stres is not None or catatan.cerita)),
         "saran": layanan_insight.rekomendasi_hari_ini(catatan)[0],
         "prakiraan": prakiraan,
+        "utama": utama,
+        "minggu_ini": minggu,
         "fokus": fokus,
+        "label_fokus": f"{'Besok' if fokus else 'Hari ini'}, {rencana.tgl_pendek(tgl_fokus)}",
         "peringatan": rencana.peringatan(kartu, prakiraan, hari_ini),
         "banner_kurang": rencana.banner_kurang(daftar_aktif, kartu, jadwal, hari_ini, libur),
         "kegiatan": kegiatan_fokus,
         "sisa_hari_ini": sisa_hari_ini,
+        "deadline_terdekat": kartu[:3],
+        "jumlah_deadline": len(kartu),
     }
 
 
@@ -125,6 +142,7 @@ def insight():
     if tab == "riwayat":
         return render_template("insight.html", tab=tab, riwayat=layanan_insight.riwayat_checkin())
     model = prediksi.ambil_model()
+    komposisi = layanan_insight.komposisi_minggu()
     pemicu = layanan_insight.statistik_pemicu()
     if pemicu.get("ada"):
         pemicu = {**pemicu, "pemicu": layanan_insight.ringkas_pemicu(pemicu["pemicu"])}
@@ -135,6 +153,8 @@ def insight():
         kebiasaan=layanan_insight.kebiasaan_persiapan(),
         model=model,
         poin_model=prediksi.poin_insight(model["koefisien"]) if model else [],
+        kalimat_kegiatan=prediksi.kalimat_kegiatan(model, komposisi["dominan_nama"]),
+        komposisi=komposisi,
         minimal_model=prediksi.MIN_HARI_REGRESI,
         pemicu=pemicu,
         sweet=layanan_insight.sweet_spot(),

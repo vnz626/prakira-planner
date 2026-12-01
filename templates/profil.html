@@ -15,6 +15,19 @@
     </label>
   </section>
 
+  {# ---------------- Jam aktif (penyebut persen beban) ---------------- #}
+  <section class="kartu" aria-labelledby="judul-jam-aktif" id="jam-aktif">
+    <h2 class="judul-kartu" id="judul-jam-aktif">Jam aktif per hari</h2>
+    <label class="geser geser-jam-aktif">
+      <span>Jam aktif: <output id="nilai-jam-aktif">{{ form.get('jam_aktif', 12)|string|replace('.0', '')|replace('.', ',') }}</output> jam</span>
+      <input type="range" name="jam_aktif" id="isian-jam-aktif" min="6" max="16" step="0.5"
+             value="{{ form.get('jam_aktif', 12) }}" aria-describedby="bantuan-jam-aktif pratinjau-jam-aktif"
+             data-batas='{{ level_batas|tojson }}'>
+    </label>
+    <p class="catatan-kecil" id="bantuan-jam-aktif">Berapa jam yang biasanya kamu punya untuk kuliah, kegiatan, dan belajar, di luar tidur, makan, dan perjalanan.</p>
+    <p class="pratinjau-jam-aktif" id="pratinjau-jam-aktif" aria-live="polite"></p>
+  </section>
+
   {# ---------------- Jam belajar (dipakai penjadwal) ---------------- #}
   <section class="kartu" aria-labelledby="judul-belajar" id="jam-belajar">
     <h2 class="judul-kartu" id="judul-belajar">Jam belajar</h2>
@@ -45,6 +58,35 @@
         </label>
       {% endfor %}
     </fieldset>
+  </section>
+
+  {# ---------------- Kegiatan rutin ---------------- #}
+  <section class="kartu" aria-labelledby="judul-rutin" id="kegiatan-rutin">
+    <div class="kepala-kartu">
+      <h2 class="judul-kartu" id="judul-rutin">Kegiatan rutin</h2>
+      {% if kegiatan_rutin %}<button type="button" class="tombol-teks" data-kegiatan-baru><i class="ti ti-plus ikon" aria-hidden="true"></i>Tambah kegiatan</button>{% endif %}
+    </div>
+    {% if kegiatan_rutin %}
+      <ul class="daftar-rutin">
+        {% for r in kegiatan_rutin %}
+          {% set k = r.obj %}
+          <li class="kat-{{ k.kategori }}">
+            <i class="ti {{ kategori_semua[k.kategori].ikon }} ikon-kat" aria-hidden="true"></i>
+            <span class="rutin-teks">
+              <strong>{{ k.judul }}</strong>
+              <span>{{ kategori_semua[k.kategori].nama }} · {{ nama_hari[k.hari] }} {{ k.jam_mulai.strftime('%H.%M') }}–{{ k.jam_selesai.strftime('%H.%M') }} · {{ k.tingkat }}{% if k.berlaku_sampai %} · sampai {{ k.berlaku_sampai.strftime('%d/%m/%Y') }}{% endif %}</span>
+            </span>
+            <span class="rutin-aksi">
+              <button type="button" class="tombol-ikon" data-kegiatan-edit='{{ r.json|tojson }}' aria-label="Edit {{ k.judul }}"><i class="ti ti-pencil ikon" aria-hidden="true"></i></button>
+              <button type="button" class="tombol-ikon tombol-bahaya" data-kegiatan-hapus="{{ k.id }}" data-berulang="mingguan" aria-label="Hapus {{ k.judul }}"><i class="ti ti-trash ikon" aria-hidden="true"></i></button>
+            </span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="teks-pendukung">Belum ada kegiatan rutin. Tambahkan rapat atau latihan mingguanmu supaya rencana belajarmu tidak bentrok.</p>
+      <button type="button" class="tombol-utama" data-kegiatan-baru><i class="ti ti-plus ikon" aria-hidden="true"></i>Tambah kegiatan</button>
+    {% endif %}
   </section>
 
   {# ---------------- Pengingat bot ---------------- #}
@@ -96,4 +138,10 @@
   {% endif %}
 </section>
 {% endif %}
+{% include "_dialog_kegiatan.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/kegiatan.js') }}"></script>
+<script src="{{ url_for('static', filename='js/profil.js') }}"></script>
 {% endblock %}

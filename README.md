@@ -2,10 +2,10 @@
 
 # Prakira
 
-**Lihat hari beratmu sebelum datang, lalu cicil dari sekarang.**
+**Lihat minggu beratmu sebelum datang.**
 
-Sistem penjadwalan belajar adaptif untuk mahasiswa: memprakirakan beban akademik 7 hari ke depan,
-lalu menyusun sesi persiapan supaya tugas dan ujian tidak menumpuk.
+Manajemen beban kerja mahasiswa: kuliah, tugas, organisasi, kerja, dan kegiatan lain dalam satu rencana.
+Prakira memprakirakan beban tiap hari dalam jam, lalu menyusun sesi persiapan otomatis di sela semuanya.
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-3.x-000000?logo=flask&logoColor=white)
@@ -17,7 +17,7 @@ lalu menyusun sesi persiapan supaya tugas dan ujian tidak menumpuk.
 
 <br>
 
-<img src="docs/screenshots/rencana.png" alt="Halaman Rencana: kartu deadline, prakiraan per hari, dan grid jadwal berisi kuliah serta sesi persiapan" width="900">
+<img src="docs/screenshots/rencana.png" alt="Halaman Rencana: panel deadline, label beban dan batang jam per hari, serta grid berisi kuliah, kegiatan, dan sesi persiapan berwarna kategori" width="900">
 
 </div>
 
@@ -25,42 +25,52 @@ lalu menyusun sesi persiapan supaya tugas dan ujian tidak menumpuk.
 
 ## Tentang
 
-Kuliah pagi, praktikum, presentasi, dan tenggat laporan sering menumpuk di minggu yang sama. Beratnya biasanya baru terasa saat hari itu tiba, padahal tandanya sudah ada di jadwal sejak jauh hari.
+Kuliah, praktikum, rapat organisasi, shift kerja, dan tenggat laporan sering menumpuk di minggu yang sama. Beratnya biasanya baru terasa saat hari itu tiba, padahal tandanya sudah ada di jadwal sejak jauh hari.
 
-Prakira bekerja dalam tiga lapisan:
+Prakira bukan kalender umum. Kegiatan dicatat sebagai **masukan** untuk dua hal yang menjadi pembedanya: **prakiraan beban** dan **penyusunan sesi persiapan otomatis**. Kerjanya dalam tiga lapisan:
 
 | Lapisan | Yang dilakukan |
 | --- | --- |
-| **Melihat** | Menghitung beban tiap hari dari jadwal dan deadline, lalu menampilkannya seperti prakiraan cuaca |
-| **Mencicil** | Memecah setiap deadline menjadi sesi persiapan dan menaruhnya di hari yang lebih ringan |
-| **Menyesuaikan** | Mempelajari pola tidur dan stres dari check-in, lalu mengurangi kapasitas di hari yang diprediksi berat |
+| **Melihat** | Menghitung jam terisi tiap hari per kategori (kuliah, organisasi, kerja, UKM/hobi, pribadi, persiapan) dan memberi label Longgar, Normal, Padat, atau Penuh |
+| **Mencicil** | Memecah setiap deadline, akademik maupun non-akademik, menjadi sesi persiapan di sela kuliah dan kegiatan |
+| **Menyesuaikan** | Mempelajari pola tidur, stres, dan jam kegiatan dari check-in, lalu mengurangi kapasitas di hari yang diprediksi berat |
 
-Prakiraan dan rencana langsung muncul begitu jadwal dan deadline diisi. Data riwayat hanya dibutuhkan untuk lapisan ketiga.
+Prakiraan dan rencana langsung muncul begitu jadwal, kegiatan, dan deadline diisi. Data riwayat hanya dibutuhkan untuk lapisan ketiga.
 
 ## Fitur
 
-### Prakiraan beban 7 hari
+### Prakiraan beban dalam jam
 
-Skor beban dihitung berbasis aturan, sehingga setiap angka bisa ditelusuri asalnya:
+Beban harian dihitung berbasis aturan, sehingga setiap angka bisa ditelusuri asalnya:
 
 ```text
-skor = 0,6 × jam_kuliah + 0,8 × jam_persiapan + 1,0 × kuliah_pagi + 1,0 × agenda_kelas + 0,5 × tekanan_deadline
-       (dibatasi 0–10)
+jam_efektif = jam kuliah + Σ (jam kegiatan × faktor tingkat) + jam sesi persiapan
+jam_setara  = kuliah/kegiatan pagi (+1) + agenda hari itu (+0,75 × bobot)
+              + tenggat kumpul hari itu (+0,5 × bobot) + tekanan deadline 1–7 hari (maks. +1,5)
+persen      = (jam_efektif + jam_setara) / jam aktif × 100        (jam aktif bawaan 12, diatur di Profil)
 ```
 
-| Skor | Cuaca |
-| :---: | --- |
-| 0 sampai 4 | Tenang |
-| di atas 4 sampai 6 | Berawan |
-| di atas 6 sampai 8 | Hujan |
-| di atas 8 | Badai |
+| Tingkat kegiatan | Faktor | | Persen | Label |
+| --- | :---: | --- | :---: | --- |
+| Berat (shift kerja, hari H acara) | 1,2 | | 0–40 | Longgar |
+| Normal (rapat biasa) | 1,0 | | 41–65 | Normal |
+| Ringan (kumpul singkat) | 0,6 | | 66–85 | Padat |
+| Memulihkan (olahraga, hobi) | 0 | | di atas 85 | Penuh |
 
-Setiap hari dilengkapi penyebab bebannya. Hari **Badai** dalam tiga hari ke depan memunculkan peringatan.
+Beban tampil sebagai **batang bertumpuk per kategori** dengan urutan dan warna yang sama di Beranda, Rencana, dan Insight, lengkap dengan alasannya (*"kuliah 5 jam + rapat BEM 2 jam · + kuliah pagi"*). Hari **Penuh** dalam tiga hari ke depan memunculkan peringatan. Kalibrasinya bisa diperiksa dengan `flask sebaran-beban`.
+
+### Kegiatan non-akademik
+
+- Kategori tetap: **Organisasi**, **Kerja**, **UKM/hobi**, dan **Pribadi**, masing-masing dengan tingkat beban.
+- Sekali atau **tiap minggu** (dengan tanggal berlaku). Satu kemunculan bisa diliburkan tanpa menghapus kegiatannya.
+- Ditambah lewat form, **ketik cepat** (*"rapat BEM kamis jam 7 malam di sekre"* diisikan ke form oleh LLM, lalu diperiksa pengguna), atau impor `.ics`.
+- Bentrok dengan kuliah atau kegiatan lain hanya diperingatkan. Sesi persiapan yang bertabrakan digeser otomatis.
+- Deadline non-akademik (proposal, LPJ, presentasi di rapat pleno) disusun persis seperti deadline akademik.
 
 ### Rencana persiapan otomatis
 
 - Penyusunan memakai **Constraint Programming (Google OR-Tools CP-SAT)**, dengan metode *greedy* sebagai cadangan dan pembanding.
-- Agenda di kelas (presentasi, kuis, ujian) dipilih per pertemuan mata kuliah dan persiapannya selesai paling lambat H-1. Tugas yang dikumpulkan selesai paling lambat 1 jam sebelum tenggat.
+- Agenda di kelas atau di kegiatan (presentasi, kuis, ujian) dipilih per pertemuan atau kemunculan kegiatan, dan persiapannya selesai paling lambat H-1. Tugas yang dikumpulkan selesai paling lambat 1 jam sebelum tenggat.
 - Saran jam persiapan berasal dari patokan jenis dan bobot, lalu dikoreksi dari waktu yang benar-benar dipakai. Saat deadline ditandai selesai, aplikasi menanyakan total jam pengerjaannya (boleh dilewati).
 - Sesi bisa digeser (*drag and drop*), dikunci, dan dicentang selesai. Rencana disusun ulang saat jadwal, deadline, atau pengaturan belajar berubah dan setelah sesi digeser; centang dan progres hanya menyusun ulang kalau sisa kerja berubah 30 menit atau lebih.
 - Setiap deadline diberi status **Aman**, **Mepet**, atau **Kurang waktu**.
@@ -73,16 +83,16 @@ Setiap hari dilengkapi penyebab bebannya. Hari **Badai** dalam tiga hari ke depa
 | Aturan | Ketentuan |
 | --- | --- |
 | Ukuran sesi | 60–120 menit; 30 menit hanya untuk sisa terakhir |
-| Kapasitas harian | `maks_jam_belajar − 0,5 × jam_kuliah`, minimal 0,5 jam |
+| Kapasitas harian | `maks_jam_belajar − 0,5 × (jam_kuliah + jam kegiatan efektif)`, minimal 0,5 jam |
 | Hari diprediksi berat | Stres prediksi 7 atau lebih: kapasitas dikurangi 30% |
-| Slot waktu | Di dalam jendela jam belajar, tidak menabrak kuliah (jeda 30 menit sesudahnya) |
+| Slot waktu | Di dalam jendela jam belajar, tidak menabrak kuliah maupun kegiatan (jeda 30 menit sesudahnya, 15 menit untuk kegiatan memulihkan) |
 | Jeda antar sesi | Minimal 30 menit; hanya pemindahan manual yang boleh berdempetan |
 | Hari libur | Hanya diisi kalau tidak ada cara lain |
 | Sesi tetap | Sesi yang dikunci atau sudah selesai tidak pernah dipindah |
 | Sesi terlewat | Waktunya dikembalikan ke sisa kerja lalu dijadwalkan ulang |
 | Status Mepet | Tenggat tinggal 2 hari atau kurang, atau ada sesi di hari terakhir atau hari libur |
 
-Fungsi tujuan CP-SAT memprioritaskan semua pekerjaan masuk, kemudian meratakan beban puncak, menghindari hari Badai, menjauhkan sesi dari tenggat, dan menghindari hari yang diprediksi berstres tinggi. Rincian bobotnya ada di [`services/cpsat.py`](services/cpsat.py).
+Fungsi tujuan CP-SAT memprioritaskan semua pekerjaan masuk, kemudian meratakan beban puncak, menghindari hari Penuh (di atas 85%), menjauhkan sesi dari tenggat, dan menghindari hari yang diprediksi berstres tinggi. Rincian bobotnya ada di [`services/cpsat.py`](services/cpsat.py).
 
 </details>
 
@@ -102,7 +112,7 @@ LLM mengubah cerita menjadi data terstruktur (tidur, stres, pemicu, dan progres)
 
 ### Insight personal
 
-Tren tidur dan stres, kebiasaan menyelesaikan sesi persiapan, perbandingan perkiraan dengan waktu nyata, pemicu stres, *sweet spot* tidur, dan riwayat check-in beserta hasil analisis ceritanya.
+**Komposisi minggu** (jam terisi per kategori 4 minggu terakhir beserta perbandingan dengan minggu lalu), tren tidur dan stres, kebiasaan menyelesaikan sesi persiapan, perbandingan perkiraan dengan waktu nyata, pemicu stres, *sweet spot* tidur, dan riwayat check-in beserta hasil analisis ceritanya.
 
 ## Tampilan
 
@@ -110,22 +120,24 @@ Antarmuka memakai satu tema terang dan menyesuaikan layar laptop dan ponsel. Sem
 
 | Beranda | Insight |
 | :---: | :---: |
-| <img src="docs/screenshots/beranda.png" alt="Beranda: kartu prakiraan hari ini atau besok, check-in, strip 7 hari, dan kegiatan" width="440"> | <img src="docs/screenshots/insight.png" alt="Insight: tren, kebiasaan persiapan, pola stres, dan pemicu" width="440"> |
+| <img src="docs/screenshots/beranda.png" alt="Beranda: label beban hari ini, batang jam per kategori, isi hari, dan tujuh kartu minggu ini" width="440"> | <img src="docs/screenshots/insight.png" alt="Insight: komposisi minggu per kategori, tren, kebiasaan persiapan, dan pola stres" width="440"> |
+| **Profil** | |
+| <img src="docs/screenshots/profil.png" alt="Profil: jam aktif per hari, jam belajar, dan kegiatan rutin" width="440"> | |
 
 Tampilan ponsel (lebar 390 px):
 
-| Beranda | Rencana | Insight |
-| :---: | :---: | :---: |
-| <img src="docs/screenshots/beranda-hp.png" alt="Beranda di ponsel" width="240"> | <img src="docs/screenshots/rencana-hp.png" alt="Rencana di ponsel" width="240"> | <img src="docs/screenshots/insight-hp.png" alt="Insight di ponsel" width="240"> |
+| Beranda | Rencana | Insight | Profil |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/beranda-hp.png" alt="Beranda di ponsel" width="200"> | <img src="docs/screenshots/rencana-hp.png" alt="Rencana di ponsel" width="200"> | <img src="docs/screenshots/insight-hp.png" alt="Insight di ponsel" width="200"> | <img src="docs/screenshots/profil-hp.png" alt="Profil di ponsel" width="200"> |
 
 ## Cara kerja
 
 ```mermaid
 flowchart LR
     U([Browser]) --> F["Flask<br/>halaman dan API JSON"]
-    F --> B["Skor beban<br/>berbasis aturan"]
+    F --> B["Beban harian (jam)<br/>berbasis aturan"]
     F --> P["Penjadwal<br/>CP-SAT / greedy"]
-    F --> E["Check-in dan<br/>impor KRS"]
+    F --> E["Check-in, ketik cepat,<br/>dan impor KRS"]
     E -.-> G[("Groq API")]
     B --> P
     M["Model stres personal<br/>regresi linear"] --> P
@@ -138,25 +150,26 @@ flowchart LR
 Prinsip rancangannya:
 
 - **Angka dihitung oleh kode sendiri.** LLM hanya membaca teks dan foto, serta menulis kalimat tanggapan.
-- **Prakiraan dan model dipisah.** Prakiraan cuaca selalu berbasis aturan. Model personal bersifat tambahan dan baru aktif setelah 10 hari check-in.
+- **Prakiraan dan model dipisah.** Prakiraan beban selalu berbasis aturan. Model personal bersifat tambahan dan baru aktif setelah 10 hari check-in.
 - **Hasil disimpan.** Rencana dan koefisien model disusun saat data berubah, bukan dihitung ulang di setiap halaman.
 
 ### Model stres personal
 
-Regresi linear dengan fitur rata-rata tidur 3 hari, jam akademik, kuliah pagi, tekanan deadline, dan sentimen 3 hari sebelumnya. Evaluasi memakai pembagian waktu 80:20 dengan metrik R² dan MAE, yang bisa dilihat di halaman Insight. Model ini menggambarkan pola, bukan hubungan sebab-akibat.
+Regresi linear dengan fitur rata-rata tidur 3 hari, jam akademik, jam kegiatan non-akademik (dikali faktor tingkat), kuliah pagi, tekanan deadline, dan sentimen 3 hari sebelumnya. Evaluasi memakai pembagian waktu 80:20 dengan metrik R² dan MAE, yang bisa dilihat di halaman Insight. Model ini menggambarkan pola, bukan hubungan sebab-akibat.
 
 ### Evaluasi penjadwal
 
-Perintah `flask bandingkan-penjadwal` menjalankan kedua metode pada masalah yang sama tanpa mengubah rencana tersimpan. Contoh hasil pada data contoh (3 deadline, rentang 15 hari):
+Perintah `flask bandingkan-penjadwal` menjalankan kedua metode pada masalah yang sama tanpa mengubah rencana tersimpan. Contoh hasil pada data contoh (5 deadline termasuk 2 non-akademik, rentang 21 hari):
 
 | Metrik | Tanpa rencana | Greedy | CP-SAT |
 | --- | ---: | ---: | ---: |
-| Skor hari terberat (tanpa batas atas) | 10,2 | 7,0 | 7,0 |
-| Jumlah hari Badai | 3 | 0 | 0 |
-| Jarak rata-rata sesi terakhir ke tenggat (hari) | 1,0 | 3,0 | 3,7 |
-| Waktu komputasi | – | < 1 ms | 27 ms |
+| Persen beban hari terberat | 127% | 115% | 115% |
+| Jumlah hari Penuh (di atas 85%) | 3 | 1 | 1 |
+| Deadline kurang waktu | – | 0 | 0 |
+| Jarak rata-rata sesi terakhir ke tenggat (hari) | 1,0 | 1,0 | 2,0 |
+| Waktu komputasi | – | 3 ms | 124 ms |
 
-"Tanpa rencana" mengandaikan semua pekerjaan dikerjakan pada H-1. Pada kasus ini CP-SAT dan greedy menghasilkan beban puncak yang sama, sedangkan CP-SAT menyelesaikan persiapan lebih awal. Hasil bergantung pada data dan tanggal saat perintah dijalankan.
+"Tanpa rencana" mengandaikan semua pekerjaan dikerjakan pada H-1. Hari terberat (115%) berisi kuliah 7 jam, rapat pleno berat di malam hari, dan dua presentasi, sehingga tetap Penuh walau tanpa sesi persiapan. CP-SAT menyelesaikan persiapan lebih awal daripada greedy. Hasil bergantung pada data dan tanggal saat perintah dijalankan.
 
 ## Teknologi
 
@@ -249,7 +262,7 @@ python seed.py
 | `flask db migrate -m "keterangan"` | Membuat berkas migrasi setelah `models.py` berubah |
 | `flask db upgrade` | Menerapkan migrasi ke database |
 | `flask bandingkan-penjadwal` | Mencetak perbandingan greedy dan CP-SAT |
-| `flask sebaran-cuaca` | Mencetak sebaran kategori cuaca 28 hari ke depan |
+| `flask sebaran-beban` | Mencetak jumlah hari per label beban, rata-rata persen, dan 3 hari terberat untuk 28 hari ke depan |
 | `flask hitung-sentimen` | Menghitung ulang skor sentimen semua cerita |
 | `flask rapikan-jadwal` | Merapikan nama matkul berhuruf kapital dan spasi ruang; tampil pratinjau dulu, lalu minta konfirmasi |
 
@@ -260,7 +273,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Tes di folder `tests/` memakai database SQLite di memori dan tidak memanggil LLM, jadi tidak menyentuh `sksehat.db` dan tidak butuh koneksi internet. Yang diuji: penjadwal greedy dan CP-SAT, estimasi jam, skor beban, jadwal kuliah, serta endpoint API.
+Tes di folder `tests/` memakai database SQLite di memori dan tidak memanggil LLM, jadi tidak menyentuh `sksehat.db` dan tidak butuh koneksi internet. Yang diuji: indikator beban (termasuk contoh kalibrasi), kegiatan dan kemunculannya, ketik cepat dengan LLM yang dimock, penjadwal greedy dan CP-SAT, estimasi jam, jadwal kuliah, serta endpoint API.
 
 Dependensi bot Telegram dipisah di `requirements-bot.txt` karena belum dipakai aplikasi web.
 
@@ -280,7 +293,8 @@ Dependensi bot Telegram dipisah di `requirements-bot.txt` karena belum dipakai a
 │   ├── profil.py          # pengaturan pengguna
 │   └── api.py             # endpoint JSON
 ├── services/
-│   ├── beban.py           # skor beban dan prakiraan
+│   ├── beban.py           # beban harian (jam, persen, label) dan prakiraan
+│   ├── kegiatan.py        # kegiatan non-akademik, kemunculan, impor .ics
 │   ├── penjadwal.py       # penyusunan rencana, greedy, dan evaluasi
 │   ├── cpsat.py           # model Constraint Programming
 │   ├── estimasi.py        # perkiraan jam persiapan dan sisa kerja
@@ -290,7 +304,7 @@ Dependensi bot Telegram dipisah di `requirements-bot.txt` karena belum dipakai a
 │   ├── impor_krs.py       # impor teks, foto, dan PDF
 │   ├── jadwal.py          # jadwal bernama dan parsing file
 │   ├── rencana.py         # data tampilan halaman
-│   ├── insight.py         # pemicu, kebiasaan, dan sweet spot
+│   ├── insight.py         # komposisi minggu, pemicu, kebiasaan, dan sweet spot
 │   ├── sentimen.py        # skor sentimen
 │   ├── llm.py             # klien LLM dan prompt
 │   └── waktu.py           # waktu lokal (WIB)
@@ -303,7 +317,7 @@ Dependensi bot Telegram dipisah di `requirements-bot.txt` karena belum dipakai a
 
 | Method | Endpoint | Fungsi |
 | --- | --- | --- |
-| `GET` | `/api/prakiraan` | Prakiraan 7 hari beserta komponen skor dan peringatan |
+| `GET` | `/api/prakiraan` | Prakiraan beban 7 hari (segmen per kategori, persen, label) dan peringatan |
 | `GET` | `/api/data?range=7\|30` | Data tren tidur dan stres |
 | `GET` | `/api/insight?bulan=YYYY-MM` | Pemicu stres dan *sweet spot* tidur (`bulan` opsional) |
 | `GET` | `/api/pertemuan?jadwal_id=` | Tanggal pertemuan sebuah mata kuliah |
@@ -312,6 +326,11 @@ Dependensi bot Telegram dipisah di `requirements-bot.txt` karena belum dipakai a
 | `POST` | `/api/checkin` | Menyimpan check-in |
 | `POST` | `/api/checkin/progres` | Mengonfirmasi progres yang namanya belum pasti |
 | `POST` | `/api/jadwal/parse` | Mengubah teks, foto, atau PDF KRS menjadi pratinjau |
+| `GET`, `POST` | `/api/kegiatan` | Daftar kegiatan, atau menambah kegiatan (bentrok hanya diperingatkan) |
+| `PATCH`, `DELETE` | `/api/kegiatan/<id>` | Mengubah atau menghapus kegiatan |
+| `POST` | `/api/kegiatan/<id>/libur` | Meliburkan satu kemunculan kegiatan mingguan |
+| `POST` | `/api/kegiatan/ekstrak` | Ketik cepat: kalimat menjadi isian form kegiatan |
+| `POST` | `/api/kegiatan/ics`, `/api/kegiatan/massal` | Pratinjau dan simpan impor `.ics` sebagai kegiatan |
 
 Contoh isi permintaan `POST /api/checkin` (minimal satu isian):
 
@@ -322,7 +341,7 @@ Contoh isi permintaan `POST /api/checkin` (minimal satu isian):
 ## Privasi
 
 - Data disimpan di berkas SQLite pada komputer sendiri.
-- Cerita check-in, teks KRS, dan foto KRS dikirim ke penyedia LLM untuk dibaca. Potong bagian foto yang memuat data pribadi bila tidak diperlukan.
+- Cerita check-in, kalimat ketik cepat kegiatan, teks KRS, dan foto KRS dikirim ke penyedia LLM untuk dibaca. Potong bagian foto yang memuat data pribadi bila tidak diperlukan.
 - File yang diunggah diproses di memori (maksimal 10 MB) dan tidak disimpan.
 
 ## Batasan

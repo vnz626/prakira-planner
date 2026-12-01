@@ -207,3 +207,19 @@ tanpa pertanyaan, tanpa diagnosis medis.
 Contoh: "semalem begadang ngerjain laporan basdat 2 jam, cuma tidur 4 jam"
 {"tidur":4,"stres":null,"pemicu":["deadline","kurang tidur"],"progres":[{"deadline":"laporan basdat","menit":120,"persen":null}],"balasan":"Begadang demi laporan itu melelahkan banget, semoga malam ini bisa tidur lebih awal."}
 Balas hanya JSON."""
+
+
+PROMPT_KEGIATAN = """Ubah kalimat mahasiswa tentang kegiatan non-kuliah menjadi JSON persis:
+{"judul":"","kategori":"","berulang":"sekali","tanggal":null,"hari":null,"jam_mulai":null,"jam_selesai":null,"tempat":null,"tingkat":"normal"}
+
+- judul: nama kegiatan singkat, huruf awal kapital, tanpa waktu dan tempat ("Rapat BEM").
+- kategori: organisasi (rapat, BEM, himpunan, kepanitiaan), kerja (part-time, shift, freelance),
+  ukm (latihan olahraga, paduan suara, hobi), atau pribadi (keluarga, dokter, urusan sendiri).
+- berulang: "mingguan" hanya jika disebut rutin ("tiap", "setiap", "rutin", "mingguan"); selain itu "sekali".
+- sekali: tanggal = YYYY-MM-DD, dihitung dari hari ini yang diberikan (hari yang disebut = kemunculan terdekat
+  mulai hari ini). mingguan: hari = Senin..Minggu, tanggal null.
+- jam_mulai/jam_selesai: HH:MM 24 jam ("jam 7 malam" = 19:00). jam_selesai null jika tidak disebut.
+- tempat: jika disebut, selain itu null.
+- tingkat: berat (rapat panjang, hari H acara, shift kerja), ringan (kumpul singkat, santai),
+  memulihkan (olahraga, hobi), selain itu normal.
+Balas hanya JSON."""

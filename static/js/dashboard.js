@@ -1,69 +1,14 @@
-// Beranda: kartu utama (hari ini atau besok), strip 7 hari, checklist sesi, dan check-in hibrida.
+// Beranda: kartu utama (hari ini atau besok), minggu ini, checklist sesi, dan check-in hibrida.
+// Semua bagian dirender server; setelah data berubah bagian itu diambil ulang dari halaman.
 (function () {
   "use strict";
 
     function angka(x) { return String(Math.round(x * 10) / 10).replace(".", ","); }
-  const skorTeks = (x) => Number(x).toFixed(1).replace(".", ","); // skor cuaca selalu 1 desimal
   function buat(tag, kelas, teks) {
     const el = document.createElement(tag);
     if (kelas) el.className = kelas;
     if (teks !== undefined) el.textContent = teks;
     return el;
-  }
-  // Salinan ikon cuaca garis dari <template id="ikon-cuaca-..."> (digambar sekali oleh server)
-  function ikonCuaca(kunci) {
-    const t = document.getElementById("ikon-cuaca-" + kunci);
-    return t ? t.content.firstElementChild.cloneNode(true) : document.createTextNode("");
-  }
-
-  // ===================== Prakiraan =====================
-  const dataEl = document.getElementById("data-prakiraan");
-  let prakiraan = dataEl ? JSON.parse(dataEl.textContent) : null;
-  const deret = document.getElementById("deret-cuaca");
-  let dipilih = deret ? Number(deret.dataset.fokus) : 0;
-
-  // Kartu utama menampilkan hari yang dipilih di strip 7 hari
-  function tampilkanDetail(i) {
-    const kartu = document.getElementById("kartu-utama");
-    if (!prakiraan || !kartu) return;
-    dipilih = i;
-    const h = prakiraan.hari[i];
-    const isi = (nama) => kartu.querySelector(`[data-utama="${nama}"]`);
-    const sebutan = i === 0 ? "Hari ini" : i === 1 ? "Besok" : h.hari;
-    kartu.className = "kartu-utama cuaca-" + h.cuaca_kunci;
-    isi("ikon").replaceChildren(ikonCuaca(h.cuaca_kunci));
-    isi("label").textContent = `${sebutan}, ${h.label_tanggal}`;
-    isi("skor").textContent = skorTeks(h.skor);
-    isi("nama").textContent = h.cuaca_nama;
-    isi("alasan").textContent = h.alasan_lengkap.charAt(0).toUpperCase() + h.alasan_lengkap.slice(1);
-    isi("saran").textContent = h.saran;
-    const stres = isi("stres");
-    stres.hidden = h.stres === null || h.stres === undefined;
-    if (!stres.hidden) {
-      let teks = `Dari polamu, hari seperti ini biasanya stres ${Math.round(h.stres)}/10.`;
-      if (h.stres_whatif !== null) teks += ` Kalau tidurmu 8 jam, sekitar ${angka(h.stres_whatif)}.`;
-      stres.textContent = teks;
-    }
-    deret.querySelectorAll(".hari-cuaca").forEach((el, j) => el.setAttribute("aria-pressed", String(j === i)));
-  }
-
-  function perbaruiDeret() {
-    deret.querySelectorAll(".hari-cuaca").forEach((el, i) => {
-      const h = prakiraan.hari[i];
-      el.className = "hari-cuaca cuaca-" + h.cuaca_kunci;
-      el.title = h.alasan_lengkap;
-      el.querySelector(".hari-ikon").replaceChildren(ikonCuaca(h.cuaca_kunci));
-      el.querySelector("[data-skor]").textContent = skorTeks(h.skor);
-      el.querySelector("[data-kata]").textContent = h.cuaca_nama;
-    });
-    tampilkanDetail(dipilih);
-  }
-
-  if (deret && prakiraan) {
-    deret.addEventListener("click", (e) => {
-      const kartu = e.target.closest(".hari-cuaca");
-      if (kartu) tampilkanDetail(Number(kartu.dataset.indeks));
-    });
   }
 
   // ===================== Simpan dan segarkan =====================
@@ -86,17 +31,18 @@
   }
   saringBannerBiarkan();
 
-  // Bilah check-in, peringatan, dan daftar "Hari ini" diambil ulang dari halaman yang dirender server
-  async function segarkan(prakiraanBaru) {
+  // Bagian halaman diambil ulang dari Beranda yang dirender server
+  async function segarkan() {
     const r = await fetch(location.href);
     const dokumen = new DOMParser().parseFromString(await r.text(), "text/html");
-    ["bilah-checkin", "peringatan-beranda", "agenda-hari-ini"].forEach((id) => {
+    ["bilah-checkin", "peringatan-beranda", "kartu-utama", "minggu-ini", "deadline-terdekat"].forEach((id) => {
       const baru = dokumen.getElementById(id);
-      if (r.ok && baru) document.getElementById(id).replaceWith(baru);
+      const lama = document.getElementById(id);
+      if (r.ok && baru && lama) lama.replaceWith(baru);
     });
     saringBannerBiarkan();
-    if (deret && prakiraanBaru) { prakiraan = prakiraanBaru; perbaruiDeret(); }
   }
+  document.addEventListener("prakira:berubah", () => segarkan());
 
   // Banner "waktu tidak cukup" di Beranda
   document.addEventListener("click", async (e) => {
@@ -108,7 +54,7 @@
       try {
         const res = await kirim(wadah.dataset.urlKapasitas, JSON.parse(cap.dataset.aksiKapasitas));
         window.tampilkanToast(res.pesan);
-        await segarkan(await (await fetch(document.getElementById("tautan-prakiraan").dataset.url)).json());
+        await segarkan();
       } catch (err) {
         window.tampilkanToast(pesanGagal(err));
       }
@@ -117,7 +63,7 @@
         const url = wadah.dataset.urlPrioritas.replace(/\/0(?=\/|$)/, "/" + pri.dataset.aksiPrioritas);
         const res = await kirim(url, { prioritas: true });
         window.tampilkanToast(res.pesan);
-        await segarkan(await (await fetch(document.getElementById("tautan-prakiraan").dataset.url)).json());
+        await segarkan();
       } catch (err) {
         window.tampilkanToast(pesanGagal(err));
       }
@@ -140,7 +86,7 @@
         pesanSesi.textContent = data.pesan;
         pesanSesi.hidden = false;
       }
-      await segarkan(await (await fetch(document.getElementById("tautan-prakiraan").dataset.url)).json());
+      await segarkan();
     });
   });
 
@@ -171,7 +117,7 @@
             kartu.remove();
             katakan([data.balasan, data.pemberitahuan].filter(Boolean).join(" "));
             window.tampilkanToast(data.pemberitahuan);
-            await segarkan(data.prakiraan);
+            await segarkan();
           } catch (err) {
             katakan(pesanGagal(err));
             kartu.querySelectorAll("button").forEach((x) => { x.disabled = false; });
@@ -186,6 +132,30 @@
       kartu.appendChild(tombol);
       kotakKonfirmasi.appendChild(kartu);
     });
+  }
+
+  // Kegiatan yang disebut di cerita tapi belum tercatat: tawarkan, jangan dibuat diam-diam
+  function tampilkanSaranKegiatan(saran) {
+    const lama = document.getElementById("saran-kegiatan");
+    if (lama) lama.remove();
+    if (!saran || !window.Kegiatan) return;
+    const kotak = buat("div", "kartu-konfirmasi saran-kegiatan");
+    kotak.id = "saran-kegiatan";
+    kotak.appendChild(buat("p", "", saran.teks));
+    const aksi = buat("div", "aksi-form");
+    const ya = buat("button", "", "Tambah kegiatan");
+    ya.type = "button";
+    ya.addEventListener("click", () => {
+      document.getElementById("dialog-checkin").close();
+      window.Kegiatan.buka(saran.isian);
+      kotak.remove();
+    });
+    const tidak = buat("button", "tombol-teks", "Tidak usah");
+    tidak.type = "button";
+    tidak.addEventListener("click", () => kotak.remove());
+    aksi.append(ya, tidak);
+    kotak.appendChild(aksi);
+    kotakKonfirmasi.after(kotak);
   }
 
   const input = document.getElementById("input-checkin");
@@ -222,12 +192,13 @@
       katakan([data.balasan, data.pemberitahuan].filter(Boolean).join(" "));
       window.tampilkanToast(data.pemberitahuan);
       tampilkanKonfirmasi(data.konfirmasi);
+      tampilkanSaranKegiatan(data.saran_kegiatan);
       input.value = "";
       tidur = stres = null;
       geserTidur.value = 7;
       nilaiTidur.textContent = "belum diisi";
       form.querySelectorAll("[data-stres]").forEach((x) => x.setAttribute("aria-pressed", "false"));
-      await segarkan(data.prakiraan);
+      await segarkan();
     } catch (err) {
       katakan(pesanGagal(err));
     } finally {

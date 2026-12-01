@@ -19,7 +19,7 @@ def hari_contoh():
     for i in range(8):
         sibuk = [(8 * 60, 10 * 60 + 30)] if i % 2 == 0 else []
         hasil[AWAL + timedelta(days=i)] = {
-            "kapasitas": 180 if i % 2 == 0 else 240, "beban": i % 3 * 2.0, "skor": i % 3 * 2.0, "stres": None,
+            "kapasitas": 180 if i % 2 == 0 else 240, "beban": i % 3 * 20, "persen": i % 3 * 20, "stres": None,
             "libur": i == 6, "buka": 8 * 60, "tutup": 22 * 60, "sibuk": sibuk, "awal": True}
     return hasil
 
@@ -90,7 +90,7 @@ def _hari_skenario(jumlah=6, kapasitas=180, darurat=120, libur_idx=(), sebelumny
             "darurat": darurat,
             "sebelumnya": dict(sebelumnya.get(tgl, {})),
             "beban": 0.0,
-            "skor": 0.0,
+            "persen": 0,
             "stres": None,
             "libur": i in libur_idx,
             "buka": 8 * 60,

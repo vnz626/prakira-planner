@@ -13,6 +13,7 @@ import logging
 import re
 
 from models import DEFAULT_USER_ID, CatatanHarian, ChatHistory, Deadline, SesiPersiapan, db
+from services import kegiatan as layanan_kegiatan
 from services import llm, penjadwal, progres
 from services.sentimen import label_sentimen, skor_sentimen
 from services import waktu
@@ -328,4 +329,109 @@ def proses_checkin(cerita="", tidur=None, stres=None, sesi_selesai=(), sumber="w
     if cerita:
         simpan_riwayat(cerita, balasan, sumber, user_id)
     dipindah = penjadwal.susun_ulang_jika_perlu(sebelum, user_id) if diterapkan or dicentang else 0
-    return jawab(balasan, mode, tersimpan or None, data, konfirmasi, dipindah)
+    hasil = jawab(balasan, mode, tersimpan or None, data, konfirmasi, dipindah)
+    # Kegiatan yang disebut tapi belum tercatat hanya disarankan, tidak dibuat diam-diam
+    hasil["saran_kegiatan"] = None
+    if cerita:
+        from models import Kegiatan
+
+        judul = [k.judul for k in Kegiatan.query.filter_by(user_id=user_id)]
+        hasil["saran_kegiatan"] = layanan_kegiatan.saran_dari_cerita(cerita, judul)
+    return hasil
+
+
+# ---------------------------------------------------------------------------
+# Ketik cepat kegiatan
+# ---------------------------------------------------------------------------
+
+PESAN_KEGIATAN_GAGAL = "Belum bisa membaca teksnya, isi form di bawah ya."
+DURASI_DEFAULT = 120  # menit, kalau jam selesai tidak disebut
+
+
+def _hari_dari(nilai):
+    if isinstance(nilai, int) and 0 <= nilai <= 6:
+        return nilai
+    teks = str(nilai or "").strip().lower()[:3]
+    nama = [h.lower()[:3] for h in layanan_kegiatan.NAMA_HARI]
+    return nama.index(teks) if teks in nama else None
+
+
+def rapikan_kegiatan(data, hari_ini):
+    """Jawaban LLM -> isian form kegiatan (tanpa menyimpan).
+
+    Isian yang tidak valid dikosongkan; yang perlu diperiksa pengguna dicatat di "perlu_dicek".
+    """
+    from datetime import datetime, timedelta
+
+    if not isinstance(data, dict):
+        return None
+    perlu = []
+    judul = " ".join(str(data.get("judul") or "").split())[:layanan_kegiatan.BATAS_JUDUL]
+    kategori = data.get("kategori") if data.get("kategori") in layanan_kegiatan.KATEGORI_KEGIATAN else None
+    tingkat = data.get("tingkat") if data.get("tingkat") in layanan_kegiatan.TINGKAT else "normal"
+    berulang = "mingguan" if data.get("berulang") == "mingguan" else "sekali"
+    if not judul:
+        perlu.append("judul")
+    if kategori is None:
+        perlu.append("kategori")
+
+    hari = _hari_dari(data.get("hari"))
+    tanggal = None
+    if data.get("tanggal"):
+        try:
+            tanggal = datetime.strptime(str(data["tanggal"])[:10], "%Y-%m-%d").date()
+        except ValueError:
+            tanggal = None
+    if berulang == "sekali":
+        if tanggal is None and hari is not None:
+            tanggal = hari_ini + timedelta(days=(hari - hari_ini.weekday()) % 7)
+        if tanggal is None or tanggal < hari_ini:
+            tanggal = None
+            perlu.append("tanggal")
+    else:
+        if hari is None and tanggal is not None:
+            hari = tanggal.weekday()
+        if hari is None:
+            perlu.append("hari")
+
+    def jam(nilai):
+        try:
+            return layanan_kegiatan.baca_jam(nilai, "Jam") if nilai else None
+        except layanan_kegiatan.KegiatanError:
+            return None
+
+    mulai, selesai = jam(data.get("jam_mulai")), jam(data.get("jam_selesai"))
+    if mulai is None:
+        perlu.append("jam_mulai")
+    elif selesai is None or selesai <= mulai:
+        akhir = min(23 * 60 + 59, layanan_kegiatan.menit(mulai) + DURASI_DEFAULT)
+        selesai = datetime.strptime(f"{akhir // 60:02d}:{akhir % 60:02d}", "%H:%M").time()
+        perlu.append("jam_selesai")
+    tempat = " ".join(str(data.get("tempat") or "").split())[:layanan_kegiatan.BATAS_TEMPAT] or None
+    return {
+        "judul": judul, "kategori": kategori, "tingkat": tingkat, "berulang": berulang,
+        "tanggal": tanggal.isoformat() if tanggal else None, "hari": hari if berulang == "mingguan" else None,
+        "jam_mulai": mulai.strftime("%H:%M") if mulai else None,
+        "jam_selesai": selesai.strftime("%H:%M") if selesai else None,
+        "tempat": tempat, "perlu_dicek": perlu,
+    }
+
+
+def ekstrak_kegiatan(teks, hari_ini):
+    """LLM -> {"judul", "kategori", "berulang", "tanggal"|"hari", "jam_mulai",
+    "jam_selesai", "tempat", "tingkat", "perlu_dicek"}. Divalidasi seperti ekstrak lainnya.
+    Kalau jam selesai tidak disebut, isi jam mulai + 2 jam dan tandai 'perlu dicek'.
+    Kalau LLM gagal, kembalikan None; pemanggil menampilkan PESAN_KEGIATAN_GAGAL."""
+    teks = " ".join(str(teks or "").split())[:300]
+    if not teks:
+        return None
+    hari_teks = f"{layanan_kegiatan.NAMA_HARI[hari_ini.weekday()]}, {hari_ini.isoformat()}"
+    try:
+        data, _ = llm.chat_json(
+            [{"role": "system", "content": llm.PROMPT_KEGIATAN},
+             {"role": "user", "content": f"Hari ini: {hari_teks}\nKalimat: {teks}"}],
+            temperature=0, max_tokens=300, timeout=10, reasoning_effort="low", max_retries=0)
+    except llm.LLMError as e:
+        log.warning("Ekstraksi kegiatan gagal: %s", e)
+        return None
+    return rapikan_kegiatan(data, hari_ini)

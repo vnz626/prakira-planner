@@ -48,6 +48,42 @@
     });
   }
 
+  // ---------- Komposisi minggu: batang bertumpuk per kategori (warna dari kotak legenda = CSS) ----------
+  function gambarKomposisi() {
+    const kanvas = document.getElementById("grafik-komposisi");
+    const data = bacaJSON("data-komposisi");
+    if (!kanvas || !data || !adaChart) return;
+    const warna = (kat) => {
+      const el = document.querySelector(`[data-seri="${kat}"]`);
+      return el ? getComputedStyle(el).backgroundColor : token("--teks-pendukung");
+    };
+    if (grafik.komposisi) grafik.komposisi.destroy();
+    grafik.komposisi = new Chart(kanvas, {
+      type: "bar",
+      data: {
+        labels: data.label,
+        datasets: data.seri.map((s) => ({
+          label: s.nama, data: s.data, backgroundColor: warna(s.kategori),
+          borderColor: token("--kartu"), borderWidth: { top: 2 }, borderSkipped: false, maxBarThickness: 56,
+        })),
+      },
+      options: {
+        maintainAspectRatio: false,
+        animation: tanpaGerak ? false : { duration: 500 },
+        scales: {
+          x: { stacked: true, grid: { display: false }, ticks: { color: token("--teks-pendukung") } },
+          y: { stacked: true, beginAtZero: true, grid: { color: token("--garis") },
+               ticks: { color: token("--teks-pendukung"), callback: (v) => `${v} jam` } },
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: (c) => ` ${c.dataset.label}: ${angka(c.parsed.y)} jam` } },
+        },
+      },
+    });
+  }
+  gambarKomposisi();
+
   // ---------- Sweet Spot ----------
   const sweet = bacaJSON("data-sweet");
 
@@ -71,7 +107,7 @@
     if (!kanvas || !adaChart || !sweet) return;
     const data = sweet.tidur;
     const teks = token("--teks-pendukung"), garis = token("--garis");
-    const aksen = token("--aksen"), tenang = token("--tenang");
+    const aksen = token("--aksen"), sukses = token("--sukses");
     if (grafik.sweet) grafik.sweet.destroy();
     grafik.sweet = new Chart(kanvas, {
       type: "scatter",
@@ -89,7 +125,7 @@
         animation: tanpaGerak ? false : { duration: 400 },
         plugins: {
           legend: { display: false },
-          pitaZona: { zona: data.ada ? data.zona : null, warna: transparan(tenang, 0.18) },
+          pitaZona: { zona: data.ada ? data.zona : null, warna: transparan(sukses, 0.18) },
           tooltip: { callbacks: { label: (c) => ` ${angka(c.parsed.x)} jam, stres ${angka(c.parsed.y)}` } },
         },
         scales: {
@@ -121,7 +157,7 @@
       type: "line",
       data: {
         labels: tren.tanggal.map((iso) => { const t = new Date(iso + "T00:00:00"); return `${t.getDate()}/${t.getMonth() + 1}`; }),
-        datasets: [seri("Tidur (jam)", tren.tidur, "--aksen", "tidur"), seri("Stres (1-10)", tren.stres, "--hujan", "stres")],
+        datasets: [seri("Tidur (jam)", tren.tidur, "--aksen", "tidur"), seri("Stres (1-10)", tren.stres, "--peringatan", "stres")],
       },
       options: {
         responsive: true,
