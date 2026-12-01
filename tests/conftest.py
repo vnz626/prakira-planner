@@ -23,6 +23,7 @@ class ConfigUji(Config):
     SQLALCHEMY_DATABASE_URI = "sqlite://"
     GROQ_API_KEY = ""
     BOT_TOKEN = ""
+    BOT_API_SECRET = "rahasia-uji"
 
 
 @pytest.fixture

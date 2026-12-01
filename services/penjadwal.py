@@ -1132,3 +1132,67 @@ def pindahkan(s, tanggal, mulai, user_id=DEFAULT_USER_ID, hari_ini=None):
             raise SesiError(f"Bentrok dengan sesi {x.deadline.judul}.")
     s.tanggal, s.jam_mulai, s.jam_selesai = tanggal, jam(awal), jam(akhir)
     s.dikunci = True
+
+
+
+# ---------------------------------------------------------------------------
+# Waktu kosong (perintah /luang di bot)
+# ---------------------------------------------------------------------------
+
+LUANG_MIN_MENIT = 30
+LUANG_MINGGU_MIN_MENIT = 60
+LUANG_MINGGU_MAKS_SLOT = 2
+
+
+def celah_kosong(buka, tutup, sibuk, min_menit=LUANG_MIN_MENIT):
+    """Fungsi murni: celah [mulai, selesai) dalam menit di dalam [buka, tutup] yang tidak
+    tertutup `sibuk` dan panjangnya minimal `min_menit`."""
+    hasil, kursor = [], buka
+    for mulai, selesai in sorted(sibuk):
+        if mulai > kursor:
+            akhir = min(mulai, tutup)
+            if akhir - kursor >= min_menit:
+                hasil.append((kursor, akhir))
+        kursor = max(kursor, selesai)
+        if kursor >= tutup:
+            break
+    if tutup - kursor >= min_menit:
+        hasil.append((kursor, tutup))
+    return hasil
+
+
+def slot_luang(tanggal, jumlah_hari=1, user_id=DEFAULT_USER_ID, sekarang=None):
+    """Waktu kosong per hari di dalam jendela jam belajar, setelah kuliah, kegiatan, dan sesi
+    persiapan (dengan jeda yang sama seperti penjadwal).
+
+    Untuk lebih dari satu hari hanya celah >= 1 jam, maksimal 2 terpanjang per hari.
+    """
+    from services import kegiatan as layanan_kegiatan
+
+    sekarang = sekarang or waktu.sekarang()
+    profil = _profil(user_id)
+    jadwal = _jadwal_aktif(user_id)
+    akhir = tanggal + timedelta(days=jumlah_hari - 1)
+    kemunculan = layanan_kegiatan.per_tanggal(layanan_kegiatan.kemunculan_kegiatan(user_id, tanggal, akhir))
+    sesi = SesiPersiapan.query.filter(SesiPersiapan.user_id == user_id, SesiPersiapan.status != "terlewat",
+                                      SesiPersiapan.tanggal >= tanggal, SesiPersiapan.tanggal <= akhir).all()
+    min_menit = LUANG_MIN_MENIT if jumlah_hari == 1 else LUANG_MINGGU_MIN_MENIT
+    hari = []
+    for i in range(jumlah_hari):
+        tgl = tanggal + timedelta(days=i)
+        buka, tutup = menit(profil.jam_belajar_mulai), menit(profil.jam_belajar_selesai)
+        if tgl == sekarang.date():
+            buka = max(buka, naik_slot(menit(sekarang.time())))
+        sibuk = [(menit(j.jam_mulai), menit(j.jam_selesai) + JEDA_SETELAH_KULIAH)
+                 for j in jadwal if j.hari == tgl.weekday()]
+        sibuk += [(menit(x["jam_mulai"]), menit(x["jam_selesai"]) + layanan_kegiatan.jeda_setelah(x["tingkat"]))
+                  for x in kemunculan.get(tgl, [])]
+        sibuk += [sibuk_sesi(menit(s.jam_mulai), menit(s.jam_selesai)) for s in sesi if s.tanggal == tgl]
+        celah = celah_kosong(buka, tutup, sibuk, min_menit) if tgl >= sekarang.date() else []
+        if jumlah_hari > 1:
+            celah = sorted(sorted(celah, key=lambda c: c[0] - c[1])[:LUANG_MINGGU_MAKS_SLOT])
+        hari.append({"tanggal": tgl.isoformat(),
+                     "slot": [{"mulai": jam(m).strftime("%H.%M"), "selesai": jam(s).strftime("%H.%M"),
+                               "menit": s - m} for m, s in celah]})
+    return {"jendela": f"{profil.jam_belajar_mulai.strftime('%H.%M')}–{profil.jam_belajar_selesai.strftime('%H.%M')}",
+            "hari": hari}

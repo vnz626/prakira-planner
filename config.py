@@ -40,5 +40,7 @@ class Config:
 
     # Kunci layanan eksternal (boleh kosong sampai fiturnya dipakai)
     GROQ_API_KEY = _env("GROQ_API_KEY")
-    BOT_TOKEN = _env("BOT_TOKEN")
-    BOT_SECRET = _env("BOT_SECRET")
+    # Bot Telegram. Nama lama (BOT_TOKEN, BOT_SECRET) tetap dibaca supaya .env lama tetap jalan.
+    BOT_TOKEN = _env("TELEGRAM_BOT_TOKEN") or _env("BOT_TOKEN")
+    BOT_API_SECRET = _env("BOT_API_SECRET") or _env("BOT_SECRET")
+    PRAKIRA_WEB_URL = _env("PRAKIRA_WEB_URL")

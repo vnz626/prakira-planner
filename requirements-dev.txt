@@ -1,3 +1,6 @@
 # Dependensi untuk pengembangan dan pengujian
--r requirements.txt
+-r requirements-bot.txt
 pytest>=8.0
+pytest-asyncio==1.5.0
+respx==0.23.1
+ruff==0.17.6

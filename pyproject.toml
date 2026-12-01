@@ -1,0 +1,19 @@
+# Konfigurasi alat pengembangan. Ruff dipakai untuk kode bot Telegram dan API bot
+# (kode web lama belum diformat ulang supaya riwayat git-nya tetap mudah dibaca).
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+include = [
+    "bot/**/*.py",
+    "routes/bot_api.py",
+    "routes/otentikasi_bot.py",
+    "services/bot.py",
+    "tests/bot/**/*.py",
+    "tests/test_bot_api.py",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["bot", "models", "routes", "services", "tests", "app", "config"]

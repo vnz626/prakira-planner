@@ -1,11 +1,11 @@
 """Route halaman Profil: nama, jam aktif, jam belajar, kegiatan rutin, jam pesan bot, dan Telegram."""
 
-import secrets
 from datetime import datetime
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
 from models import DEFAULT_USER_ID, Kegiatan, Profil, db
+from services import bot as layanan_bot
 from services import kegiatan as layanan_kegiatan
 from services import penjadwal, waktu
 from services.beban import LEVEL
@@ -66,6 +66,23 @@ def baca_pengaturan_belajar(form):
             "jam_belajar_selesai": selesai, "hari_libur": ",".join(map(str, libur))}
 
 
+PILIHAN_MENIT_PENGINGAT = (5, 10, 15, 30)
+
+
+def baca_notifikasi(form):
+    """Pengaturan notifikasi bot dari form Profil (hanya kalau bagiannya ikut dikirim)."""
+    if form.get("notif_form") != "1":
+        return {}
+    hasil = {k: form.get(k) == "1" for k in layanan_bot.KOLOM_SAKLAR}
+    menit = form.get("menit_pengingat", type=int)
+    if menit not in PILIHAN_MENIT_PENGINGAT:
+        raise ValueError("Pilih waktu pengingat sesi.")
+    hasil["menit_pengingat"] = menit
+    hasil["jam_tenang_mulai"] = ambil_jam(form, "jam_tenang_mulai", "Awal jam tenang")
+    hasil["jam_tenang_selesai"] = ambil_jam(form, "jam_tenang_selesai", "Akhir jam tenang")
+    return hasil
+
+
 @profil_bp.route("/profil", methods=["GET", "POST"])
 def profil():
     data = ambil_profil()
@@ -77,9 +94,10 @@ def profil():
                 raise ValueError("Nama wajib diisi.")
             if len(nama) > 100:
                 raise ValueError("Nama maksimal 100 karakter.")
-            jam_checkin = ambil_jam(request.form, "jam_checkin", "Jam check-in")
-            jam_prakiraan = ambil_jam(request.form, "jam_prakiraan", "Jam prakiraan")
+            jam_checkin = ambil_jam(request.form, "jam_checkin", "Jam rangkuman malam")
+            jam_prakiraan = ambil_jam(request.form, "jam_prakiraan", "Jam ringkasan pagi")
             belajar = baca_pengaturan_belajar(request.form)
+            notifikasi = baca_notifikasi(request.form)
         except ValueError as e:
             flash(str(e), "error")
             return render_template("profil.html", profil=data, form=request.form, nama_hari=NAMA_HARI,
@@ -89,6 +107,8 @@ def profil():
         data.nama = nama
         data.jam_checkin = jam_checkin
         data.jam_prakiraan = jam_prakiraan
+        for kolom, nilai in notifikasi.items():
+            setattr(data, kolom, nilai)
         berubah = any(getattr(data, k) != v for k, v in belajar.items())
         for kolom, nilai in belajar.items():
             setattr(data, kolom, nilai)
@@ -104,6 +124,9 @@ def profil():
         "nama": data.nama,
         "jam_checkin": data.jam_checkin.strftime("%H:%M"),
         "jam_prakiraan": data.jam_prakiraan.strftime("%H:%M"),
+        "jam_tenang_mulai": data.jam_tenang_mulai.strftime("%H:%M"),
+        "jam_tenang_selesai": data.jam_tenang_selesai.strftime("%H:%M"),
+        "menit_pengingat": data.menit_pengingat,
         "maks_jam_belajar": data.maks_jam_belajar,
         "jam_darurat": data.jam_darurat,
         "jam_aktif": data.jam_aktif,
@@ -120,17 +143,19 @@ def konteks_kegiatan():
     rutin = (Kegiatan.query.filter_by(user_id=DEFAULT_USER_ID, berulang="mingguan")
              .order_by(Kegiatan.hari, Kegiatan.jam_mulai).all())
     rutin = [k for k in rutin if k.berlaku_sampai is None or k.berlaku_sampai >= hari_ini]
+    profil = db.session.get(Profil, DEFAULT_USER_ID)
+    kode_aktif = bool(profil and profil.kode_tautan and profil.kode_tautan_kedaluwarsa
+                      and profil.kode_tautan_kedaluwarsa > waktu.sekarang())
     return {"kegiatan_rutin": [{"obj": k, "json": layanan_kegiatan.ke_json(k)} for k in rutin],
-            "level_batas": [[b, kunci, nama] for b, kunci, nama in LEVEL[:-1]]}
+            "level_batas": [[b, kunci, nama] for b, kunci, nama in LEVEL[:-1]],
+            "kode_aktif": kode_aktif, "pilihan_menit_pengingat": PILIHAN_MENIT_PENGINGAT}
 
 
 @profil_bp.route("/profil/tautkan", methods=["POST"])
 def tautkan_telegram():
-    """Membuat kode 6 digit yang dikirim user ke bot lewat /start <kode>."""
-    data = ambil_profil()
-    data.kode_tautan = f"{secrets.randbelow(10**6):06d}"
-    db.session.commit()
-    flash("Kode tautan dibuat. Kirim /start <kode> ke bot Prakira.", "sukses")
+    """Membuat kode 6 digit (berlaku 10 menit) yang dikirim pengguna ke bot."""
+    layanan_bot.buat_kode_tautan(ambil_profil())
+    flash("Kode dibuat. Kirim kodenya ke bot Prakira dalam 10 menit.", "sukses")
     return redirect(url_for("profil.profil"))
 
 

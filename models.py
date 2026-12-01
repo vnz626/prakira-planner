@@ -34,10 +34,20 @@ class Profil(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     nama = db.Column(db.String(100), nullable=False, default="Mahasiswa")
-    telegram_chat_id = db.Column(db.String(50))  # diisi setelah bot ditautkan
-    kode_tautan = db.Column(db.String(6))  # kode sementara untuk /start <kode>
+    # Bot Telegram: satu chat per akun
+    telegram_chat_id = db.Column(db.BigInteger, unique=True)  # diisi setelah bot ditautkan
+    kode_tautan = db.Column(db.String(6))  # kode 6 digit dari Profil, dikirim ke bot
+    kode_tautan_kedaluwarsa = db.Column(db.DateTime)  # berlaku 10 menit, sekali pakai
+    # Notifikasi bot. jam_prakiraan = jam ringkasan pagi, jam_checkin = jam rangkuman malam.
     jam_checkin = db.Column(db.Time, nullable=False, default=time(21, 0))
     jam_prakiraan = db.Column(db.Time, nullable=False, default=time(6, 30))
+    notif_pagi = db.Column(db.Boolean, nullable=False, default=True, server_default="1")
+    notif_malam = db.Column(db.Boolean, nullable=False, default=True, server_default="1")
+    notif_mingguan = db.Column(db.Boolean, nullable=False, default=True, server_default="1")
+    notif_pengingat = db.Column(db.Boolean, nullable=False, default=False, server_default="0")
+    menit_pengingat = db.Column(db.Integer, nullable=False, default=10, server_default="10")
+    jam_tenang_mulai = db.Column(db.Time, nullable=False, default=time(22, 0), server_default="22:00:00.000000")
+    jam_tenang_selesai = db.Column(db.Time, nullable=False, default=time(6, 0), server_default="06:00:00.000000")
     # Pengaturan penjadwal sesi persiapan
     maks_jam_belajar = db.Column(db.Float, nullable=False, default=4.0, server_default="4.0")
     jam_darurat = db.Column(db.Float, nullable=False, default=2.0, server_default="2.0")
@@ -254,3 +264,13 @@ class KegiatanBatal(db.Model):
     tanggal = db.Column(db.Date, nullable=False)
 
     kegiatan = db.relationship("Kegiatan", back_populates="batal")
+
+
+class PercobaanTautan(db.Model):
+    """Jumlah kode tautan yang salah per chat Telegram, untuk membatasi tebakan kode."""
+
+    __tablename__ = "percobaan_tautan"
+
+    chat_id = db.Column(db.BigInteger, primary_key=True)
+    jumlah = db.Column(db.Integer, nullable=False, default=0)
+    sejak = db.Column(db.DateTime, nullable=False, default=sekarang_wib)

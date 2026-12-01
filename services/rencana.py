@@ -584,3 +584,82 @@ def data_minggu(senin, jadwal, user_id=DEFAULT_USER_ID):
         "garis_sekarang": garis_sekarang,
         "kategori_ada": kategori_ada,
     }
+
+
+
+# ---------------------------------------------------------------------------
+# Ringkasan siap tampil untuk bot Telegram
+# ---------------------------------------------------------------------------
+
+NAMA_SEGMEN_BOT = {"akademik": "Kuliah"}  # selain ini memakai beban.NAMA_SEGMEN
+
+
+def _baris_isi_bot(b):
+    """Satu blok kegiatan hari -> {"jam", "teks", "jenis", "selesai"} untuk daftar di bot."""
+    if b["tipe"] == "kuliah":
+        teks = b["label"] + (f" · {b['ruang_pendek']}" if b["ruang_pendek"] else "")
+    elif b["tipe"] == "kegiatan":
+        teks = b["label"] + (f" · {b['tempat']}" if b["tempat"] else "")
+    elif b["tipe"] == "sesi":
+        teks = f"Persiapan: {b['judul_deadline']} · {b['durasi']} jam"
+    else:
+        teks = f"{b['label'].rsplit(' ', 1)[0]}: {b['sub']}"
+    return {"jam": jam_titik(b["mulai"]), "teks": teks, "jenis": b["tipe"],
+            "selesai": bool(b.get("selesai")) and b["tipe"] == "sesi"}
+
+
+def ringkasan_hari_bot(tanggal, user_id=DEFAULT_USER_ID):
+    """Ringkasan satu hari untuk /hariini dan /besok: level, persen, jam, segmen, isi, catatan."""
+    jadwal = layanan_jadwal.jadwal_semester(layanan_jadwal.semester_aktif(user_id), user_id)
+    senin = tanggal - timedelta(days=tanggal.weekday())
+    h = data_minggu(senin, jadwal, user_id)["hari"][tanggal.weekday()]
+    isi = [_baris_isi_bot(b) for b in h["kegiatan"]]
+    return {
+        "tanggal": tanggal.isoformat(),
+        "judul": f"{layanan_jadwal.NAMA_HARI[tanggal.weekday()]}, {tgl_pendek(tanggal, hari=False)}",
+        "level": h["level"], "level_nama": h["level_nama"], "persen": h["persen"],
+        "jam_terisi": h["jam_terisi"], "jam_aktif": h["jam_aktif"],
+        "segmen": [{"nama": NAMA_SEGMEN_BOT.get(sg["kategori"], sg["nama"]), "jam": sg["jam"]}
+                   for sg in h["segmen"] if sg["kategori"] != "setara"],
+        "isi": isi,
+        "catatan": [x["teks"] for x in h["setara"]],
+        "kosong": not isi,
+    }
+
+
+def ringkasan_minggu_bot(mulai, user_id=DEFAULT_USER_ID):
+    """Tujuh hari mulai Senin minggu `mulai`: nama pendek, level, persen, dan hari terberat."""
+    senin = mulai - timedelta(days=mulai.weekday())
+    hari = beban.prakiraan_beban(senin, 7, user_id)["hari"]
+    senin_ini = waktu.hari_ini() - timedelta(days=waktu.hari_ini().weekday())
+    terberat = max(hari, key=lambda h: h["persen"])
+    return {
+        "judul": "Minggu ini" if senin == senin_ini else f"Minggu {tgl_pendek(senin, hari=False)}",
+        "hari": [{"tanggal": h["tanggal"], "nama": f"{h['hari'][:3]} {int(h['tanggal'][8:10])}",
+                  "level": h["level"], "level_nama": h["level_nama"], "persen": h["persen"]} for h in hari],
+        "terberat": {"hari": terberat["hari"], "level_nama": terberat["level_nama"],
+                     "persen": terberat["persen"], "alasan": terberat["alasan"]} if terberat["persen"] else None,
+    }
+
+
+def _status_bot(status):
+    if status["kode"] == "tertinggal":
+        return "Tertinggal dari " + status["keterangan"].split("dari ", 1)[-1]
+    if status["kode"] == "kurang" and status["kurang_jam"]:
+        return status["keterangan"][:1].upper() + status["keterangan"][1:]
+    return status["kata"]
+
+
+def deadline_bot(batas=5, user_id=DEFAULT_USER_ID):
+    """Deadline aktif terdekat (maksimal `batas`) dengan tenggat, H-n, progres, dan status."""
+    hari_ini = waktu.hari_ini()
+    libur = libur_pengguna(user_id)
+    daftar = deadline_aktif_urut(user_id)
+    hasil = []
+    for d in daftar[:batas]:
+        status = penjadwal.status_deadline(d, hari_ini, libur)
+        jam = f" {jam_titik(d.jam)}" if d.jam and d.tempat == "kumpul" else ""
+        hasil.append({"id": d.id, "judul": d.judul, "tenggat": f"{tgl_pendek(d.tanggal)}{jam}",
+                      "h": keterangan_h(d, hari_ini), "progres": d.progres,
+                      "status_kode": status["kode"], "status": _status_bot(status)})
+    return {"deadline": hasil, "lainnya": max(0, len(daftar) - batas)}

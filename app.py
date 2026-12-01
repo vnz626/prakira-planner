@@ -36,6 +36,7 @@ def create_app(config_class=Config):
 
     # Daftarkan blueprint halaman dan API
     from routes.api import api_bp
+    from routes.bot_api import bot_api_bp
     from routes.main import main_bp
     from routes.profil import profil_bp
     from routes.rencana import rencana_bp
@@ -44,6 +45,7 @@ def create_app(config_class=Config):
     app.register_blueprint(rencana_bp)
     app.register_blueprint(profil_bp)
     app.register_blueprint(api_bp)
+    app.register_blueprint(bot_api_bp)
 
     @app.context_processor
     def konteks_kegiatan():

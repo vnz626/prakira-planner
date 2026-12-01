@@ -89,17 +89,37 @@
     {% endif %}
   </section>
 
-  {# ---------------- Pengingat bot ---------------- #}
-  <section class="kartu" aria-labelledby="judul-pengingat">
-    <h2 class="judul-kartu" id="judul-pengingat">Pengingat bot</h2>
+  {# ---------------- Notifikasi bot Telegram ---------------- #}
+  <section class="kartu" aria-labelledby="judul-notifikasi" id="notifikasi-bot">
+    <h2 class="judul-kartu" id="judul-notifikasi">Notifikasi bot</h2>
+    <p class="teks-pendukung">Dipakai bot Telegram. Pengaturan yang sama bisa diubah lewat /pengaturan di bot.</p>
+    <input type="hidden" name="notif_form" value="1">
     <div class="form-baris">
-      <label>Check-in malam
-        <input type="time" name="jam_checkin" value="{{ form.get('jam_checkin', '') }}" required>
-      </label>
-      <label>Prakiraan pagi
+      <label class="centang-baris"><input type="checkbox" name="notif_pagi" value="1" {{ 'checked' if profil.notif_pagi }}><span>Ringkasan pagi</span></label>
+      <label>Jam ringkasan pagi
         <input type="time" name="jam_prakiraan" value="{{ form.get('jam_prakiraan', '') }}" required>
       </label>
     </div>
+    <div class="form-baris">
+      <label class="centang-baris"><input type="checkbox" name="notif_malam" value="1" {{ 'checked' if profil.notif_malam }}><span>Rangkuman malam</span></label>
+      <label>Jam rangkuman malam
+        <input type="time" name="jam_checkin" value="{{ form.get('jam_checkin', '') }}" required>
+      </label>
+    </div>
+    <label class="centang-baris"><input type="checkbox" name="notif_mingguan" value="1" {{ 'checked' if profil.notif_mingguan }}><span>Ringkasan mingguan (Minggu 19.00)</span></label>
+    <div class="form-baris">
+      <label class="centang-baris"><input type="checkbox" name="notif_pengingat" value="1" {{ 'checked' if profil.notif_pengingat }}><span>Pengingat sebelum sesi</span></label>
+      <label>Kirim pengingat
+        <select name="menit_pengingat">
+          {% for m in pilihan_menit_pengingat %}<option value="{{ m }}" {{ 'selected' if form.get('menit_pengingat', 10)|int == m }}>{{ m }} menit sebelum sesi</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="form-baris">
+      <label>Jam tenang mulai <input type="time" name="jam_tenang_mulai" value="{{ form.get('jam_tenang_mulai', '22:00') }}" required></label>
+      <label>Jam tenang selesai <input type="time" name="jam_tenang_selesai" value="{{ form.get('jam_tenang_selesai', '06:00') }}" required></label>
+    </div>
+    <p class="catatan-kecil">Selama jam tenang tidak ada notifikasi, kecuali rangkuman malam yang jamnya kamu atur sendiri di dalam jam tenang.</p>
   </section>
 
   <div class="aksi-form aksi-profil">
@@ -115,23 +135,24 @@
     {% if profil.telegram_chat_id %}<span class="teks-pendukung">Tersambung</span>{% endif %}
   </div>
   {% if profil.telegram_chat_id %}
-    <p>Bot Prakira tersambung ke chat ID <code>{{ profil.telegram_chat_id }}</code>.</p>
+    <p>Bot Prakira tersambung ke chat Telegram-mu. Ringkasan dan pengingat dikirim ke sana.</p>
     <form method="post" action="{{ url_for('profil.putuskan_telegram') }}" data-konfirmasi="Putuskan tautan Telegram?">
       <button type="submit" class="tombol-teks tombol-bahaya"><i class="ti ti-unlink ikon" aria-hidden="true"></i>Putuskan tautan</button>
     </form>
-  {% elif profil.kode_tautan %}
-    <p>Kirim pesan ini ke bot Prakira di Telegram:</p>
+  {% elif kode_aktif %}
+    <p>Kirim kode ini ke bot Prakira di Telegram:</p>
     <div class="kode-tautan">
-      <code id="perintah-tautan">/start {{ profil.kode_tautan }}</code>
-      <button type="button" class="tombol-ikon" data-salin="perintah-tautan" aria-label="Salin perintah">
+      <code id="perintah-tautan">{{ profil.kode_tautan }}</code>
+      <button type="button" class="tombol-ikon" data-salin="perintah-tautan" aria-label="Salin kode">
         <i class="ti ti-copy ikon" aria-hidden="true"></i>
       </button>
     </div>
+    <p class="catatan-kecil">Berlaku sampai {{ profil.kode_tautan_kedaluwarsa.strftime('%H.%M') }} dan hanya bisa dipakai sekali.</p>
     <form method="post" action="{{ url_for('profil.tautkan_telegram') }}">
       <button type="submit" class="tombol-teks">Buat kode baru</button>
     </form>
   {% else %}
-    <p class="teks-pendukung">Catat cerita dan terima prakiraan pagi langsung dari Telegram.</p>
+    <p class="teks-pendukung">Terima ringkasan pagi, rangkuman malam, dan catat sesi langsung dari Telegram.</p>
     <form method="post" action="{{ url_for('profil.tautkan_telegram') }}">
       <button type="submit"><i class="ti ti-brand-telegram ikon" aria-hidden="true"></i>Hubungkan Telegram</button>
     </form>
